@@ -13,14 +13,14 @@
     "amount": 116189.27,
     "timestamp": "2026-09-16T00:41:54",
     "complaint_text": "Alert triggered: high-risk transaction of \u20b9116189.27 from account 051204618723 via UPI ID sudiksha01@ibl. No prior transaction history with merchant Jacobson Ltd.",
-    "investigator_notes": "Cross-referenced transaction with merchant database. Merchant Gutierrez, Gonzalez and Vance has 4 prior fraud reports. Recommend escalation to L2. | [2026-09-20 20:52:35 UTC] Urgent forensic investigation required by L2 | [2026-09-20 20:53:44 UTC] Live smoke verification note | [2026-09-20 21:26:05 UTC] Urgent forensic investigation required by L2 | [2026-09-21 05:55:16 UTC] Urgent forensic investigation required by L2 | [2026-09-21 15:41:02 UTC] Urgent forensic investigation required by L2 | [2026-09-21 15:41:32 UTC] Urgent forensic investigation required by L2 | [2026-09-21 15:43:12 UTC] Urgent forensic investigation required by L2 | [2026-09-21 15:46:41 UTC] Urgent forensic investigation required by L2 | [2026-09-21 16:05:13 UTC] Urgent forensic investigation required by L2 | [2026-09-21 16:23:20 UTC] Urgent forensic investigation required by L2 | [2026-09-23 15:43:27 UTC] Urgent forensic investigation required by L2 | [2026-09-23 17:13:11 UTC] Urgent forensic investigation required by L2",
+    "investigator_notes": "Cross-referenced transaction with merchant database. Merchant Gutierrez, Gonzalez and Vance has 4 prior fraud reports. Recommend escalation to L2.",
     "status": "escalated",
     "linked_accounts": [
       "013673037183",
       "764520881474",
       "350313650249"
     ],
-    "assigned_to": "INV-L2-99",
+    "assigned_to": "INV-101",
     "created_at": "2026-09-16T06:41:54"
   },
   {

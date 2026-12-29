@@ -56,6 +56,7 @@ def get_engine():
                 cursor.execute("PRAGMA journal_mode=WAL")
                 cursor.execute("PRAGMA synchronous=NORMAL")
                 cursor.execute("PRAGMA foreign_keys=ON")
+                cursor.execute("PRAGMA busy_timeout=5000")
             except Exception:
                 pass
             finally:
@@ -70,7 +71,12 @@ def get_engine():
             pool_pre_ping=True,
         )
 
-    _SessionFactory = sessionmaker(autocommit=False, autoflush=False, bind=_engine)
+    _SessionFactory = sessionmaker(
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+        bind=_engine,
+    )
     logger.info("database_engine_initialized", dialect=_engine.dialect.name)
     return _engine
 
@@ -94,7 +100,24 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def init_db(engine=None) -> None:
-    """Create all registered tables if they do not exist."""
+    """Create all registered tables and apply lightweight additive migrations if needed."""
+    from sqlalchemy import inspect, text
+
     eng = engine or get_engine()
     Base.metadata.create_all(bind=eng)
+
+    # Ensure additive columns exist on pre-existing SQLite/Postgres databases
+    try:
+        inspector = inspect(eng)
+        if "cases" in inspector.get_table_names():
+            cols = {c["name"] for c in inspector.get_columns("cases")}
+            if "disposition" not in cols:
+                with eng.begin() as conn:
+                    conn.execute(text("ALTER TABLE cases ADD COLUMN disposition VARCHAR(32) NOT NULL DEFAULT 'pending'"))
+            if "features_snapshot" not in cols:
+                with eng.begin() as conn:
+                    conn.execute(text("ALTER TABLE cases ADD COLUMN features_snapshot TEXT NOT NULL DEFAULT '{}'"))
+    except Exception as e:
+        logger.debug("additive_migration_check_skipped", error=str(e))
+
     logger.info("database_tables_verified")

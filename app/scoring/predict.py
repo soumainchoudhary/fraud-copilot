@@ -273,6 +273,7 @@ def score_transaction(request: ScoreRequest) -> ScoreResponse:
         transaction_id=request.transaction_id,
         risk_score=round(proba, 6),
         flagged=flagged,
+        threshold=round(float(threshold), 6),
         model_version=settings.model_version,
         risk_factors=risk_factors,
     )
@@ -331,6 +332,7 @@ def score_batch(requests: list[ScoreRequest]) -> BatchScoreResponse:
                 transaction_id=req.transaction_id,
                 risk_score=round(proba, 6),
                 flagged=flagged,
+                threshold=round(float(threshold), 6),
                 model_version=settings.model_version,
                 risk_factors=all_risk_factors[i] if i < len(all_risk_factors) else [],
             )

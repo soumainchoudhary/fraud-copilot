@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -12,7 +13,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.db.database import get_session_factory, init_db
-from app.db.models import CaseEntity
+from app.db.models import AnalystFeedbackEntity, CaseAuditEventEntity, CaseEntity, UserAccountEntity
 from app.models.schemas import CaseStatsResponse, CaseUpdateRequest
 
 logger = structlog.get_logger(__name__)
@@ -151,6 +152,108 @@ class CaseRepository:
             items = query.order_by(CaseEntity.risk_score.desc()).offset(offset).limit(page_size).all()
             return items, total
 
+    def _record_audit_ledger(
+        self,
+        session: Session,
+        tenant_id: str,
+        case_id: str,
+        action: str,
+        actor: str,
+        role: str,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        """Append immutable record to normalized case_audit_events ledger."""
+        session.add(
+            CaseAuditEventEntity(
+                tenant_id=tenant_id,
+                case_id=case_id,
+                action=action,
+                actor=actor,
+                role=role,
+                details_json=json.dumps(details or {}),
+            )
+        )
+
+    def create_case_from_alert(
+        self,
+        transaction_id: str,
+        account_number: str,
+        account_holder: str,
+        counterparty_id: str,
+        amount: float,
+        risk_score: float,
+        device_id: str,
+        ip_address: str,
+        complaint_text: str,
+        investigator_notes: str,
+        tenant_id: str = "default",
+        tags: list[str] | None = None,
+        features_snapshot: dict[str, Any] | None = None,
+    ) -> CaseEntity:
+        """Create a new fraud case directly from a real-time high-risk scoring alert."""
+        init_db()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        case_id = f"CASE-{uuid.uuid4().hex[:8].upper()}"
+
+        with self.get_session() as session:
+            existing = session.query(CaseEntity).filter(
+                CaseEntity.transaction_id == transaction_id,
+                CaseEntity.tenant_id == tenant_id,
+                CaseEntity.is_deleted.is_(False),
+            ).first()
+            if existing:
+                return existing
+
+            entity = CaseEntity(
+                tenant_id=tenant_id,
+                case_id=case_id,
+                transaction_id=transaction_id,
+                customer_id=f"CUST-{account_number[-4:]}",
+                account_holder=account_holder,
+                account_number=account_number,
+                upi_id=counterparty_id,
+                card_last4=account_number[-4:] if len(account_number) >= 4 else "0000",
+                phone="N/A",
+                email="N/A",
+                address="Captured via Live Telemetry",
+                risk_score=float(risk_score),
+                amount=float(amount),
+                timestamp=now_iso,
+                complaint_text=complaint_text,
+                investigator_notes=investigator_notes,
+                status="escalated" if risk_score >= 0.8 else "open",
+                disposition="pending",
+                assigned_to="INV-AUTO-TRIAGE",
+                created_at=now_iso,
+                updated_at=now_iso,
+                is_deleted=False,
+            )
+            entity.linked_accounts = [counterparty_id] if counterparty_id and "@" not in counterparty_id else []
+            entity.linked_upis = [counterparty_id] if "@" in counterparty_id else []
+            entity.device_ids = [device_id] if device_id else []
+            entity.ip_addresses = [ip_address] if ip_address else []
+            entity.tags = tags or ["auto_alert"]
+            entity.features_snapshot = features_snapshot or {}
+            entity.append_audit_event(
+                action="AUTO_CASE_CREATED",
+                actor="scoring-policy-engine",
+                role="SYSTEM",
+                details={"transaction_id": transaction_id, "risk_score": round(risk_score, 4)},
+            )
+            session.add(entity)
+            self._record_audit_ledger(
+                session,
+                tenant_id=tenant_id,
+                case_id=case_id,
+                action="AUTO_CASE_CREATED",
+                actor="scoring-policy-engine",
+                role="SYSTEM",
+                details={"transaction_id": transaction_id, "risk_score": round(risk_score, 4)},
+            )
+            session.commit()
+            session.refresh(entity)
+            return entity
+
     def update_case(
         self,
         case_id: str,
@@ -158,8 +261,9 @@ class CaseRepository:
         actor: str = "system",
         role: str = "ANALYST_L1",
         tenant_id: str = "default",
+        features_snapshot: dict[str, Any] | None = None,
     ) -> CaseEntity | None:
-        """Update case record with status/notes and append immutable audit log."""
+        """Update case record with status/disposition/notes and append immutable audit log."""
         with self.get_session() as session:
             entity = session.query(CaseEntity).filter(
                 func.upper(CaseEntity.case_id) == case_id.strip().upper(),
@@ -175,6 +279,27 @@ class CaseRepository:
                 diff["old_status"] = entity.status
                 diff["new_status"] = update.status
                 entity.status = update.status
+
+            if update.disposition and update.disposition != entity.disposition:
+                diff["old_disposition"] = entity.disposition
+                diff["new_disposition"] = update.disposition
+                entity.disposition = update.disposition
+                if update.disposition in ("confirmed_fraud", "false_positive"):
+                    label = 1 if update.disposition == "confirmed_fraud" else 0
+                    snap = features_snapshot if (features_snapshot and len(features_snapshot) >= 15) else entity.features_snapshot
+                    if not snap or len(snap) < 15:
+                        snap = self._derive_case_feature_vector(entity)
+                    session.add(
+                        AnalystFeedbackEntity(
+                            tenant_id=tenant_id,
+                            case_id=entity.case_id,
+                            transaction_id=entity.transaction_id,
+                            disposition=update.disposition,
+                            label=label,
+                            features_json=json.dumps(snap),
+                            actor=actor,
+                        )
+                    )
 
             if update.assigned_to and update.assigned_to != entity.assigned_to:
                 diff["old_assigned_to"] = entity.assigned_to
@@ -198,10 +323,41 @@ class CaseRepository:
                 role=role,
                 details=diff,
             )
+            self._record_audit_ledger(
+                session,
+                tenant_id=tenant_id,
+                case_id=entity.case_id,
+                action="CASE_UPDATED",
+                actor=actor,
+                role=role,
+                details=diff,
+            )
 
             session.commit()
             session.refresh(entity)
             return entity
+
+    def get_feedback_records(self, tenant_id: str = "default") -> list[dict[str, Any]]:
+        """Retrieve analyst-adjudicated feedback samples for model retraining."""
+        with self.get_session() as session:
+            rows = session.query(AnalystFeedbackEntity).filter(
+                AnalystFeedbackEntity.tenant_id == tenant_id
+            ).all()
+            out = []
+            for r in rows:
+                try:
+                    feats = json.loads(r.features_json or "{}")
+                except Exception:
+                    feats = {}
+                out.append({
+                    "case_id": r.case_id,
+                    "transaction_id": r.transaction_id,
+                    "disposition": r.disposition,
+                    "label": r.label,
+                    "features": feats,
+                    "created_at": r.created_at,
+                })
+            return out
 
     def soft_delete_case(
         self,
@@ -229,8 +385,87 @@ class CaseRepository:
                 role=role,
                 details={"reason": "Admin soft delete request"},
             )
+            self._record_audit_ledger(
+                session,
+                tenant_id=tenant_id,
+                case_id=entity.case_id,
+                action="CASE_DELETED_SOFT",
+                actor=actor,
+                role=role,
+                details={"reason": "Admin soft delete request"},
+            )
             session.commit()
             return True
+
+    def _derive_case_feature_vector(self, entity: CaseEntity) -> dict[str, float]:
+        """Construct a baseline 20-feature vector when a legacy case lacks a stored telemetry snapshot."""
+        import math
+
+        amt = max(1.0, float(entity.amount or 0.0))
+        try:
+            dt = datetime.fromisoformat(str(entity.timestamp or "").replace("Z", "+00:00"))
+        except Exception:
+            dt = datetime.now(timezone.utc)
+        hour_f = dt.hour + dt.minute / 60.0
+        tags = set(entity.tags or [])
+        return {
+            "amount": amt,
+            "log_amount": round(math.log1p(amt), 6),
+            "hour_sin": round(math.sin(2.0 * math.pi * hour_f / 24.0), 6),
+            "hour_cos": round(math.cos(2.0 * math.pi * hour_f / 24.0), 6),
+            "is_night_txn": 1.0 if (dt.hour < 5 or dt.hour >= 23) else 0.0,
+            "txns_1h": 3.0 if float(entity.risk_score or 0.0) >= 0.7 else 1.0,
+            "txns_24h": float(max(1, len(entity.linked_accounts or []) + 1)),
+            "amount_sum_1h": amt,
+            "amount_sum_24h": amt,
+            "amount_ratio_vs_avg": 5.0 if float(entity.risk_score or 0.0) >= 0.75 else 1.2,
+            "unique_devices_7d": float(max(1, len(entity.device_ids or []))),
+            "unique_ips_7d": float(max(1, len(entity.ip_addresses or []))),
+            "unique_recipients_24h": float(max(1, len(entity.linked_accounts or []) + 1)),
+            "is_new_device": 1.0 if float(entity.risk_score or 0.0) >= 0.7 else 0.0,
+            "is_new_ip": 1.0 if float(entity.risk_score or 0.0) >= 0.65 else 0.0,
+            "is_new_recipient": 1.0,
+            "time_since_last_txn_sec": 120.0 if float(entity.risk_score or 0.0) >= 0.75 else 14400.0,
+            "geo_velocity_kmh": 1500.0 if "IMPOSSIBLE_TRAVEL_GEO" in tags else 15.0,
+            "mcc_risk_weight": 0.85 if "crypto_exchange" in tags else 0.45,
+            "rail_risk_weight": 0.80 if "wire" in tags else 0.55,
+        }
+
+    def record_sar_filing(
+        self,
+        case_id: str,
+        jurisdiction: str,
+        export_format: str,
+        redact_pii: bool,
+        actor: str,
+        role: str,
+        tenant_id: str = "default",
+    ) -> None:
+        """Record regulatory SAR/STR generation in both case audit_trail and immutable ledger."""
+        with self.get_session() as session:
+            entity = session.query(CaseEntity).filter(
+                func.upper(CaseEntity.case_id) == case_id.strip().upper(),
+                CaseEntity.tenant_id == tenant_id,
+                CaseEntity.is_deleted.is_(False),
+            ).first()
+            if not entity:
+                return
+            details = {
+                "jurisdiction": jurisdiction,
+                "format": export_format,
+                "redact_pii": bool(redact_pii),
+            }
+            entity.append_audit_event(action="SAR_GENERATED", actor=actor, role=role, details=details)
+            self._record_audit_ledger(
+                session,
+                tenant_id=tenant_id,
+                case_id=entity.case_id,
+                action="SAR_GENERATED",
+                actor=actor,
+                role=role,
+                details=details,
+            )
+            session.commit()
 
     def get_case_stats(self, tenant_id: str = "default") -> CaseStatsResponse:
         """Compute aggregated status and risk metrics across non-deleted cases."""
@@ -278,6 +513,85 @@ class CaseRepository:
                 CaseEntity.is_deleted.is_(False),
             ).all()
             return [e.to_dict() for e in entities]
+
+    def list_cases_for_account(
+        self,
+        account_number: str,
+        tenant_id: str = "default",
+    ) -> list[CaseEntity]:
+        """Return active cases scoped strictly to a specific customer's account number."""
+        with self.get_session() as session:
+            return (
+                session.query(CaseEntity)
+                .filter(
+                    CaseEntity.tenant_id == tenant_id,
+                    CaseEntity.account_number == account_number,
+                    CaseEntity.is_deleted.is_(False),
+                )
+                .order_by(CaseEntity.created_at.desc())
+                .all()
+            )
+
+    def seed_users_if_empty(self) -> int:
+        """Seed default role-based user accounts with salted PBKDF2 password hashes."""
+        init_db()
+        from app.security.auth import hash_password
+
+        with self.get_session() as session:
+            count = session.query(func.count(UserAccountEntity.id)).scalar() or 0
+            if count > 0:
+                return count
+
+            seed_specs = [
+                ("user-customer", "customer@fraudcopilot.local", "Jackson Clark", "USER", "Cardholder / Normal User", "051204618723", "user123"),
+                ("user-analyst", "analyst@fraudcopilot.local", "Priya Nair", "ANALYST_L1", "Tier-1 Triage Analyst", None, "analyst123"),
+                ("user-investigator", "investigator@fraudcopilot.local", "Rohan Mehta", "INVESTIGATOR_L2", "Senior Fraud Investigator", None, "investigator123"),
+                ("user-compliance", "compliance@fraudcopilot.local", "Ananya Rao", "COMPLIANCE_OFFICER", "BSA / FIU-IND Compliance Officer", None, "compliance123"),
+                ("user-admin", "admin@fraudcopilot.local", "Vikram Kapoor", "ADMIN", "Platform & Risk Administrator", None, "admin123"),
+            ]
+            users = [
+                UserAccountEntity(
+                    user_id=uid,
+                    email=email,
+                    display_name=name,
+                    role=role,
+                    role_title=title,
+                    tenant_id="default",
+                    account_number=acct,
+                    password_hash=hash_password(raw_pw),
+                    is_active=True,
+                )
+                for uid, email, name, role, title, acct, raw_pw in seed_specs
+            ]
+            session.add_all(users)
+            session.commit()
+            return len(users)
+
+    def get_user_by_email(self, email: str) -> UserAccountEntity | None:
+        self.seed_users_if_empty()
+        with self.get_session() as session:
+            return session.query(UserAccountEntity).filter(
+                func.lower(UserAccountEntity.email) == email.strip().lower(),
+                UserAccountEntity.is_active.is_(True),
+            ).first()
+
+    def get_user_by_id(self, user_id: str) -> UserAccountEntity | None:
+        self.seed_users_if_empty()
+        with self.get_session() as session:
+            return session.query(UserAccountEntity).filter(
+                UserAccountEntity.user_id == user_id,
+                UserAccountEntity.is_active.is_(True),
+            ).first()
+
+    def list_users(self, tenant_id: str = "default") -> list[UserAccountEntity]:
+        self.seed_users_if_empty()
+        with self.get_session() as session:
+            return (
+                session.query(UserAccountEntity)
+                .filter(UserAccountEntity.tenant_id == tenant_id, UserAccountEntity.is_active.is_(True))
+                .order_by(UserAccountEntity.id.asc())
+                .all()
+            )
 
 
 # Singleton instance

@@ -6,6 +6,7 @@ Tier-1 Enterprise platform:
 3. /cases — Multi-tenant case repository, mule network graph, FinCEN SAR compliance
 4. /ws    — Real-time live transaction event streaming
 """
+import asyncio
 import logging
 import uuid
 from contextlib import asynccontextmanager
@@ -24,12 +25,16 @@ from app.db.database import init_db
 from app.db.repository import repository
 from app.graph.graph_service import get_graph_service
 from app.rag.hybrid_retriever import get_bm25_index
+from app.routers.admin import router as admin_router
 from app.routers.ask import router as ask_router
+from app.routers.auth import router as auth_router
 from app.routers.cases import _load_cases
 from app.routers.cases import router as cases_router
+from app.routers.customer import router as customer_router
 from app.routers.health import router as health_router
 from app.routers.metrics import router as metrics_router
 from app.routers.score import router as score_router
+from app.routers.stream import payment_ingestion_worker
 from app.routers.stream import router as stream_router
 from app.security.auth import verify_api_key
 from app.security.headers import RequestSizeLimitMiddleware, SecurityHeadersMiddleware
@@ -59,15 +64,16 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     logger.info("startup", model_path=settings.model_path, gemini_model=settings.gemini_model)
 
-    # Initialize relational database tables & seed synthetic cases if needed
+    # Initialize relational database tables & seed synthetic cases + users if needed
     try:
         init_db()
         seeded_count = repository.seed_if_empty()
-        logger.info("relational_db_ready", seeded_cases=seeded_count)
+        user_count = repository.seed_users_if_empty()
+        logger.info("relational_db_ready", seeded_cases=seeded_count, seeded_users=user_count)
     except Exception as e:
         logger.error("relational_db_init_failed", error=str(e))
 
-    # Load ML model if artifact exists
+    # Load ML models if artifacts exist
     model_path = Path(settings.model_path)
     if model_path.exists():
         from app.scoring.predict import load_model
@@ -76,6 +82,15 @@ async def lifespan(app: FastAPI):
     else:
         logger.warning("model_not_found", path=str(model_path),
                        hint="Run 'python -m app.scoring.train' to train the model")
+
+    payment_model_path = Path(settings.payment_model_path)
+    if payment_model_path.exists():
+        from app.scoring.payment_predict import load_payment_model
+        load_payment_model()
+        logger.info("payment_model_ready", path=str(payment_model_path))
+    else:
+        logger.warning("payment_model_not_found", path=str(payment_model_path),
+                       hint="Run 'python -m app.scoring.payment_train' to train the payment XGBoost model")
 
     # Warm up in-memory case database & entity graph
     cases = _load_cases()
@@ -89,18 +104,30 @@ async def lifespan(app: FastAPI):
     if bm25.doc_count == 0 and cases:
         bm25.fit(cases)
 
-    # Initialize ChromaDB collection if data exists
-    chroma_dir = Path(settings.chroma_persist_dir)
-    if chroma_dir.exists():
-        logger.info("chroma_ready", path=str(chroma_dir))
-    else:
-        logger.warning(
-            "chroma_not_found",
-            path=str(chroma_dir),
-            hint="Run 'python -m app.rag.ingest' to index case records",
-        )
+    # Auto-ingest ChromaDB vector store if empty and cases exist
+    if settings.auto_ingest_on_startup and cases:
+        try:
+            from app.rag.ingest import ingest_cases
+            from app.rag.retriever import get_collection
+            coll = get_collection()
+            if coll.count() == 0:
+                ingested = ingest_cases(cases=cases)
+                logger.info("chroma_auto_ingested", count=ingested)
+            else:
+                logger.info("chroma_ready", count=coll.count(), path=settings.chroma_persist_dir)
+        except Exception as e:
+            logger.warning("chroma_auto_ingest_skipped", error=str(e))
+
+    # Start async background ingestion consumer
+    worker_task = asyncio.create_task(payment_ingestion_worker())
 
     yield
+
+    worker_task.cancel()
+    try:
+        await worker_task
+    except asyncio.CancelledError:
+        pass
 
     logger.info("shutdown")
 
@@ -164,11 +191,14 @@ app.add_middleware(SecurityHeadersMiddleware)
 app.include_router(health_router)
 app.include_router(metrics_router)
 app.include_router(stream_router)
+app.include_router(auth_router)
 
-# Core business endpoints protected by API Key authentication
+# Core business endpoints protected by API Key / JWT authentication
 app.include_router(score_router, dependencies=[Depends(verify_api_key)])
 app.include_router(ask_router, dependencies=[Depends(verify_api_key)])
 app.include_router(cases_router, dependencies=[Depends(verify_api_key)])
+app.include_router(customer_router, dependencies=[Depends(verify_api_key)])
+app.include_router(admin_router, dependencies=[Depends(verify_api_key)])
 
 # Mount static files and serve dashboard
 static_dir = Path(__file__).parent / "static"
@@ -178,4 +208,7 @@ if static_dir.exists():
     @app.get("/", include_in_schema=False)
     def serve_dashboard():
         """Serve the interactive Fraud Copilot investigator dashboard."""
-        return FileResponse(static_dir / "index.html")
+        return FileResponse(
+            static_dir / "index.html",
+            headers={"Cache-Control": "no-cache, must-revalidate"},
+        )

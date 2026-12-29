@@ -22,9 +22,11 @@ class TestScoreEndpoint:
         assert "transaction_id" in data
         assert "risk_score" in data
         assert "flagged" in data
+        assert "threshold" in data
         assert "model_version" in data
         assert data["transaction_id"] == "TXN-TEST-001"
         assert 0.0 <= data["risk_score"] <= 1.0
+        assert 0.0 <= data["threshold"] <= 1.0
 
     def test_score_missing_fields(self, client: TestClient):
         response = client.post("/score", json={"transaction_id": "TXN-BAD"})

@@ -52,6 +52,71 @@ class ShadowScoringEngine:
         self.champion_flagged: int = 0
         self.challenger_flagged: int = 0
         self.challenger_latencies: list[float] = []
+        self.trained_challenger: Any = None
+        self.trained_challenger_version: str | None = None
+        self.trained_challenger_threshold: float = 0.5
+        self.trained_feature_names: list[str] = []
+
+    def set_trained_challenger(
+        self,
+        model: Any,
+        version: str = "payment-lr-challenger-v2",
+        threshold: float = 0.5,
+        feature_names: list[str] | None = None,
+    ) -> None:
+        """Register a real trained sklearn/xgboost challenger model."""
+        with self.lock:
+            self.trained_challenger = model
+            self.trained_challenger_version = version
+            self.trained_challenger_threshold = threshold
+            self.trained_feature_names = feature_names or []
+
+    def score_payment_challenger_async(
+        self,
+        transaction_id: str,
+        X_vec: np.ndarray,
+        champion_score: float,
+        champion_flagged: bool,
+    ) -> None:
+        """Evaluate the real trained payment challenger model asynchronously."""
+        if self.trained_challenger is None:
+            return
+        try:
+            self.executor.submit(
+                self._evaluate_payment_shadow,
+                transaction_id,
+                X_vec,
+                champion_score,
+                champion_flagged,
+            )
+        except Exception as e:
+            logger.debug("payment_shadow_submission_failed", error=str(e))
+
+    def _evaluate_payment_shadow(
+        self,
+        transaction_id: str,
+        X_vec: np.ndarray,
+        champion_score: float,
+        champion_flagged: bool,
+    ) -> None:
+        t0 = time.perf_counter()
+        challenger_score = float(self.trained_challenger.predict_proba(X_vec)[0, 1])
+        latency_ms = (time.perf_counter() - t0) * 1000.0
+        challenger_flagged = challenger_score >= self.trained_challenger_threshold
+        score_diff = abs(champion_score - challenger_score)
+        agreement = (challenger_flagged == champion_flagged)
+
+        with self.lock:
+            self.total_evaluations += 1
+            self.divergence_sum += score_diff
+            if agreement:
+                self.agreement_count += 1
+            if champion_flagged:
+                self.champion_flagged += 1
+            if challenger_flagged:
+                self.challenger_flagged += 1
+            if len(self.challenger_latencies) < 1000:
+                self.challenger_latencies.append(latency_ms)
 
     def score_challenger_async(self, request: ScoreRequest, champion_response: ScoreResponse) -> None:
         """Submit challenger evaluation asynchronously."""
@@ -107,8 +172,8 @@ class ShadowScoringEngine:
                 "champion_flagged_count": self.champion_flagged,
                 "challenger_flagged_count": self.challenger_flagged,
                 "average_challenger_latency_ms": round(avg_latency, 2),
-                "challenger_model_version": self.challenger.version,
-                "challenger_threshold": self.challenger.threshold,
+                "challenger_model_version": self.trained_challenger_version or self.challenger.version,
+                "challenger_threshold": self.trained_challenger_threshold if self.trained_challenger is not None else self.challenger.threshold,
                 "evaluated_at": datetime.now(timezone.utc).isoformat(),
             }
 

@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 from xml.sax.saxutils import escape as xml_escape
 
-from app.security.pii_masker import mask_pii
+from app.security.pii_masker import mask_account_number, mask_email, mask_phone, mask_pii
 
 
 def _sanitize_xml(val: Any) -> str:
@@ -16,7 +16,10 @@ def _sanitize_xml(val: Any) -> str:
     return xml_escape(str(val))
 
 
-def generate_sar_narrative(case: dict[str, Any]) -> str:
+def generate_sar_narrative(
+    case: dict[str, Any],
+    jurisdiction: str = "US_FINCEN",
+) -> str:
     """Generate regulatory narrative synthesizing timeline, financial exposure, and investigation notes."""
     case_id = case.get("case_id", "UNKNOWN")
     holder = case.get("account_holder", "Unidentified Individual")
@@ -27,15 +30,21 @@ def generate_sar_narrative(case: dict[str, Any]) -> str:
     notes = case.get("investigator_notes", "Standard algorithmic trigger.")
     linked = case.get("linked_accounts", [])
     upi = case.get("upi_id", "N/A")
+    currency = "INR" if jurisdiction == "IN_FIU_IND" else "USD"
+    statute = (
+        "Prevention of Money Laundering Act (PMLA) 2002 / FIU-IND STR guidelines"
+        if jurisdiction == "IN_FIU_IND"
+        else "31 CFR § 1020.320 / FinCEN guidelines"
+    )
 
     narrative = (
         f"PART V - SUSPICIOUS ACTIVITY NARRATIVE SUMMARY\n"
-        f"Case Reference: {case_id} | Risk Rating: {risk_score:.4f}\n\n"
+        f"Case Reference: {case_id} | Risk Rating: {risk_score:.4f} | Jurisdiction: {jurisdiction}\n\n"
         f"1. SUBJECT AND TRANSACTION BACKGROUND:\n"
         f"On or around {case.get('timestamp', 'recent reporting period')}, internal automated transaction monitoring "
         f"flagged suspicious high-velocity financial activity associated with account {acc} belonging to {holder}. "
-        f"The primary flagged transaction involved an unauthorized or anomalous transfer of {amount:,.2f} "
-        f"routed through UPI handle '{upi}'.\n\n"
+        f"The primary flagged transaction involved an unauthorized or anomalous transfer of {currency} {amount:,.2f} "
+        f"routed through counterparty/UPI handle '{upi}'.\n\n"
         f"2. FORENSIC FINDINGS AND ANOMALIES:\n"
         f"Initial report details: {complaint}\n"
         f"Investigator Forensic Trail: {notes}\n\n"
@@ -54,7 +63,7 @@ def generate_sar_narrative(case: dict[str, Any]) -> str:
     narrative += (
         f"4. DISPOSITION AND REGULATORY ACTION:\n"
         f"Due to the severity of risk indicators (Composite Score: {risk_score:.2%}), account activity was halted, "
-        f"and this Suspicious Activity Report is submitted pursuant to 31 CFR § 1020.320 / FinCEN guidelines."
+        f"and this Suspicious Activity Report is submitted pursuant to {statute}."
     )
     return narrative
 
@@ -63,51 +72,66 @@ def generate_sar_xml(
     case: dict[str, Any],
     filing_institution: str = "Enterprise FinTech Fraud Defense Bank N.A.",
     fincen_identifier: str = "FINCEN-BSA-XML-2.0",
+    jurisdiction: str = "US_FINCEN",
+    redact_pii: bool = False,
 ) -> str:
-    """Compile standardized FinCEN/FIU XML regulatory filing report."""
-    activity_id = f"SAR-{case.get('case_id', uuid.uuid4().hex[:8]).upper()}"
+    """Compile standardized FinCEN BSA XML or India FIU-IND STR XML regulatory filing report."""
+    activity_id = f"{'STR' if jurisdiction == 'IN_FIU_IND' else 'SAR'}-{case.get('case_id', uuid.uuid4().hex[:8]).upper()}"
     timestamp_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    narrative_text = generate_sar_narrative(case)
+    narrative_text = generate_sar_narrative(case, jurisdiction=jurisdiction)
+    if redact_pii:
+        narrative_text = mask_pii(narrative_text)
+    safe_cdata_narrative = narrative_text.replace("]]>", "]]]]><![CDATA[>")
+
+    acct = mask_account_number(str(case.get("account_number", ""))) if redact_pii else case.get("account_number")
+    phone = mask_phone(str(case.get("phone", ""))) if redact_pii else case.get("phone")
+    email = mask_email(str(case.get("email", ""))) if redact_pii else case.get("email")
+
+    currency = "INR" if jurisdiction == "IN_FIU_IND" else "USD"
+    ns = "http://fiuindia.gov.in/str" if jurisdiction == "IN_FIU_IND" else "http://www.fincen.gov/bsa/sar"
+    schema_ver = "FIU-IND-STR-XML-2.0" if jurisdiction == "IN_FIU_IND" else fincen_identifier
+    jur_code = "IN-FIU-IND" if jurisdiction == "IN_FIU_IND" else "US-FINCEN"
 
     xml_lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
-        f'<SuspiciousActivityReport xmlns="http://www.fincen.gov/bsa/sar" schemaVersion="{fincen_identifier}">',
+        f'<SuspiciousActivityReport xmlns="{ns}" schemaVersion="{schema_ver}">',
         '  <ActivitySeqNum>' + _sanitize_xml(activity_id) + '</ActivitySeqNum>',
         '  <FilingDate>' + timestamp_utc + '</FilingDate>',
         '  <FilingInstitutionDetail>',
         '    <LegalName>' + _sanitize_xml(filing_institution) + '</LegalName>',
         '    <FilingType>INITIAL_REPORT</FilingType>',
-        '    <Jurisdiction>US-FINCEN</Jurisdiction>',
+        '    <Jurisdiction>' + jur_code + '</Jurisdiction>',
         '  </FilingInstitutionDetail>',
         '  <ActivityDetail>',
         '    <CaseID>' + _sanitize_xml(case.get("case_id")) + '</CaseID>',
         '    <TransactionID>' + _sanitize_xml(case.get("transaction_id")) + '</TransactionID>',
-        '    <SuspiciousAmount currency="USD">' + f"{float(case.get('amount', 0.0)):.2f}" + '</SuspiciousAmount>',
+        f'    <SuspiciousAmount currency="{currency}">' + f"{float(case.get('amount', 0.0)):.2f}" + '</SuspiciousAmount>',
         '    <RiskScore>' + f"{float(case.get('risk_score', 0.0)):.4f}" + '</RiskScore>',
         '    <IncidentDate>' + _sanitize_xml(case.get("timestamp")) + '</IncidentDate>',
         '    <SuspiciousCategory>FRAUD_WIRE_UPI_MULE</SuspiciousCategory>',
         '  </ActivityDetail>',
         '  <SubjectInformation>',
         '    <PrimaryAccountHolder>' + _sanitize_xml(case.get("account_holder")) + '</PrimaryAccountHolder>',
-        '    <AccountNumber>' + _sanitize_xml(case.get("account_number")) + '</AccountNumber>',
+        '    <AccountNumber>' + _sanitize_xml(acct) + '</AccountNumber>',
         '    <CardLast4>' + _sanitize_xml(case.get("card_last4")) + '</CardLast4>',
-        '    <UPIIdentifier>' + _sanitize_xml(case.get("upi_id")) + '</UPIIdentifier>',
-        '    <ContactPhone>' + _sanitize_xml(case.get("phone")) + '</ContactPhone>',
-        '    <ContactEmail>' + _sanitize_xml(case.get("email")) + '</ContactEmail>',
-        '    <PhysicalAddress>' + _sanitize_xml(case.get("address")) + '</PhysicalAddress>',
+        '    <UPIIdentifier>' + _sanitize_xml(mask_pii(str(case.get("upi_id", ""))) if redact_pii else case.get("upi_id")) + '</UPIIdentifier>',
+        '    <ContactPhone>' + _sanitize_xml(phone) + '</ContactPhone>',
+        '    <ContactEmail>' + _sanitize_xml(email) + '</ContactEmail>',
+        '    <PhysicalAddress>' + _sanitize_xml("[REDACTED]" if redact_pii else case.get("address")) + '</PhysicalAddress>',
         '  </SubjectInformation>',
         '  <SuspiciousActivityInformation>',
         '    <MuleRingIndicators>',
     ]
 
     for linked in case.get("linked_accounts", []):
-        xml_lines.append(f'      <CorrelatedDestinationAccount>{_sanitize_xml(linked)}</CorrelatedDestinationAccount>')
+        linked_val = mask_pii(str(linked)) if redact_pii else linked
+        xml_lines.append(f'      <CorrelatedDestinationAccount>{_sanitize_xml(linked_val)}</CorrelatedDestinationAccount>')
 
     xml_lines.extend([
         '    </MuleRingIndicators>',
         '  </SuspiciousActivityInformation>',
         '  <NarrativeSummary>',
-        '    <NarrativeText><![CDATA[' + narrative_text + ']]></NarrativeText>',
+        '    <NarrativeText><![CDATA[' + safe_cdata_narrative + ']]></NarrativeText>',
         '  </NarrativeSummary>',
         '</SuspiciousActivityReport>',
     ])
@@ -119,19 +143,22 @@ def generate_sar_dossier(
     case: dict[str, Any],
     investigator_id: str = "COMPLIANCE-OFFICER-01",
     redact_pii: bool = False,
+    jurisdiction: str = "US_FINCEN",
 ) -> dict[str, Any]:
     """Generate complete forensic compliance dossier in structured JSON format."""
-    narrative = generate_sar_narrative(case)
+    narrative = generate_sar_narrative(case, jurisdiction=jurisdiction)
     if redact_pii:
         narrative = mask_pii(narrative)
 
+    currency = "INR" if jurisdiction == "IN_FIU_IND" else "USD"
+    filing_std = "FIU_IND_STR_FORMAT_V2" if jurisdiction == "IN_FIU_IND" else "FINCEN_FORM_111_BSAR_V2"
     dossier_id = f"DOSSIER-{case.get('case_id', uuid.uuid4().hex[:8]).upper()}"
 
     timeline = [
         {
             "event": "INCIDENT_TIMESTAMP",
             "time": case.get("timestamp"),
-            "details": f"Transaction initiated for amount {case.get('amount')}",
+            "details": f"Transaction initiated for amount {currency} {case.get('amount')}",
         },
         {
             "event": "CASE_OPENED",
@@ -141,33 +168,37 @@ def generate_sar_dossier(
         {
             "event": "SAR_FILING_COMPILED",
             "time": datetime.now(timezone.utc).isoformat(),
-            "details": f"Regulatory compliance dossier prepared by {investigator_id}",
+            "details": f"Regulatory compliance dossier ({jurisdiction}) prepared by {investigator_id}",
         },
     ]
 
+    subject_profile = {
+        "account_holder": case.get("account_holder"),
+        "account_number": mask_account_number(str(case.get("account_number", ""))) if redact_pii else case.get("account_number"),
+        "upi_id": mask_pii(str(case.get("upi_id", ""))) if redact_pii else case.get("upi_id"),
+        "phone": mask_phone(str(case.get("phone", ""))) if redact_pii else case.get("phone"),
+        "email": mask_email(str(case.get("email", ""))) if redact_pii else case.get("email"),
+        "address": "[REDACTED]" if redact_pii else case.get("address"),
+    }
+
     return {
         "dossier_id": dossier_id,
-        "filing_standard": "FINCEN_FORM_111_BSAR_V2",
+        "filing_standard": filing_std,
+        "jurisdiction": jurisdiction,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "investigator_id": investigator_id,
         "case_metadata": {
             "case_id": case.get("case_id"),
             "status": case.get("status"),
+            "disposition": case.get("disposition", "pending"),
             "assigned_to": case.get("assigned_to"),
             "risk_score": case.get("risk_score"),
         },
-        "subject_profile": {
-            "account_holder": case.get("account_holder"),
-            "account_number": case.get("account_number"),
-            "upi_id": case.get("upi_id"),
-            "phone": case.get("phone"),
-            "email": case.get("email"),
-            "address": case.get("address"),
-        },
+        "subject_profile": subject_profile,
         "financial_exposure": {
             "primary_transaction_id": case.get("transaction_id"),
             "amount": case.get("amount"),
-            "currency": "USD",
+            "currency": currency,
             "linked_mule_accounts": case.get("linked_accounts", []),
         },
         "investigation_timeline": timeline,

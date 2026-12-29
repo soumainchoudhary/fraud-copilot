@@ -1,11 +1,13 @@
 """Health check and orchestration readiness endpoints."""
 from pathlib import Path
 
+import structlog
 from fastapi import APIRouter, Response, status
 
 from app.config import get_settings
 from app.models.schemas import HealthResponse
 
+logger = structlog.get_logger(__name__)
 router = APIRouter(tags=["health"])
 
 
@@ -26,7 +28,7 @@ def readiness(response: Response) -> dict:
     }
     is_ready = True
 
-    # Check database connectivity
+    # Check database connectivity without leaking raw driver connection details
     try:
         from sqlalchemy import text
 
@@ -35,15 +37,17 @@ def readiness(response: Response) -> dict:
             conn.execute(text("SELECT 1"))
         checks["database"] = "connected"
     except Exception as e:
-        checks["database"] = f"unhealthy: {e}"
+        logger.error("readiness_db_check_failed", error=str(e))
+        checks["database"] = "unavailable"
         is_ready = False
 
-    # Check ML model artifact
+    # Check ML model artifacts
     model_path = Path(settings.model_path)
-    if model_path.exists():
-        checks["model"] = "available"
-    else:
-        checks["model"] = "missing_artifact"
+    payment_model_path = Path(settings.payment_model_path)
+    checks["model"] = "available" if model_path.exists() else "missing_artifact"
+    checks["payment_model"] = "available" if payment_model_path.exists() else "missing_artifact"
+    checks["auth_mode"] = "jwt_plus_api_key" if settings.api_key.strip() else "jwt_session_gated"
+    checks["llm_pii_redaction"] = "enabled" if settings.redact_llm_pii else "disabled"
 
     if not is_ready:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE

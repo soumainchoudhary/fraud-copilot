@@ -77,3 +77,22 @@ class TestEnterpriseRBAC:
         )
         assert del_res.status_code == 200
         assert del_res.json()["status"] == "success"
+
+    def test_analyst_l1_receives_masked_pii_in_cases(self, client: TestClient):
+        list_res = client.get("/cases?page=1&page_size=1", headers={"X-User-Role": "ANALYST_L1"})
+        assert list_res.status_code == 200
+        item = list_res.json()["items"][0]
+        assert "***@" in item["email"]
+        assert "XXXX" in item["account_number"]
+
+    def test_compliance_officer_sar_redact_pii(self, client: TestClient):
+        list_res = client.get("/cases")
+        case_id = list_res.json()["items"][0]["case_id"]
+
+        sar_res = client.post(
+            f"/cases/{case_id}/sar?format=json&redact_pii=true",
+            headers={"X-User-Role": "COMPLIANCE_OFFICER"},
+        )
+        assert sar_res.status_code == 200
+        dossier = sar_res.json()
+        assert "XXXX" in dossier["forensic_narrative"]

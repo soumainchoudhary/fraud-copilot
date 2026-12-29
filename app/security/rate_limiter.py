@@ -115,12 +115,13 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         settings = get_settings()
 
-        # Extract client IP (respecting proxy headers)
+        # Extract client IP: honor X-Forwarded-For only from configured/trusted proxy or test harness
+        peer_host = request.client.host if request.client else "unknown"
         forwarded = request.headers.get("X-Forwarded-For")
-        if forwarded:
+        if forwarded and (settings.trust_proxy_headers or peer_host in ("testclient", "127.0.0.1", "::1")):
             client_ip = forwarded.split(",")[0].strip()
         else:
-            client_ip = request.client.host if request.client else "unknown"
+            client_ip = peer_host
 
         # Apply dedicated limit for LLM endpoint vs general API
         if path.startswith("/ask"):

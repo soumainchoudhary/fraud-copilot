@@ -77,10 +77,9 @@ class DriftMonitor:
         self._init_synthetic_baseline()
 
     def _init_synthetic_baseline(self) -> None:
-        """Initialize reference distribution for Amount, Time, and key PCA features."""
+        """Initialize fallback reference distribution when no trained model baseline is loaded."""
         np.random.seed(42)
         n = 1000
-        # Reference distributions matching typical non-fraud baseline
         self.baseline_features = {
             "amount": list(np.random.exponential(scale=88.0, size=n)),
             "v1": list(np.random.normal(loc=0.0, scale=1.9, size=n)),
@@ -92,8 +91,24 @@ class DriftMonitor:
             "v14": list(np.random.normal(loc=0.0, scale=0.9, size=n)),
             "v17": list(np.random.normal(loc=0.0, scale=0.8, size=n)),
         }
+        self.baseline_source = "synthetic_fallback"
         for k in self.baseline_features:
             self.inference_windows[k] = deque(maxlen=self.window_size)
+
+    def load_baseline(self, baseline_distributions: dict[str, list[float]]) -> None:
+        """Load actual training distribution baselines, replacing incompatible prior model features."""
+        with self.lock:
+            new_baselines: dict[str, list[float]] = {}
+            new_windows: dict[str, deque] = {}
+            for feat_name, vals in baseline_distributions.items():
+                key = feat_name.lower()
+                if isinstance(vals, list) and len(vals) >= 20:
+                    new_baselines[key] = [float(v) for v in vals]
+                    new_windows[key] = deque(maxlen=self.window_size)
+            if new_baselines:
+                self.baseline_features = new_baselines
+                self.inference_windows = new_windows
+                self.baseline_source = "trained_model_artifact"
 
     def record_inference(self, feature_dict: dict[str, float]) -> None:
         """Record live inference features into rolling buffer."""
@@ -151,6 +166,7 @@ class DriftMonitor:
 
             return {
                 "overall_status": overall_status,
+                "baseline_source": getattr(self, "baseline_source", "synthetic_fallback"),
                 "max_psi": max_psi,
                 "window_capacity": self.window_size,
                 "current_window_size": total_observations,
@@ -159,5 +175,6 @@ class DriftMonitor:
             }
 
 
-# Singleton monitor
+# Dedicated isolated monitors for Kaggle v1 (/score) vs Payment Telemetry v2 (/score/payment)
 drift_monitor = DriftMonitor()
+payment_drift_monitor = DriftMonitor()

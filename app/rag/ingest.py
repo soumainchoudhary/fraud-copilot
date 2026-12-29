@@ -113,6 +113,7 @@ def ingest_cases(
         documents.append(format_case_as_text(case))
         metadatas.append({
             "case_id": case["case_id"],
+            "tenant_id": str(case.get("tenant_id", "default")),
             "risk_score": float(case["risk_score"]),
             "status": case["status"],
             "account_number": case["account_number"],
@@ -127,9 +128,26 @@ def ingest_cases(
         metadatas=metadatas,
     )
 
+    from app.rag.retriever import clear_retrieval_cache
+    clear_retrieval_cache()
+
     logger.info("cases_ingested", count=len(cases))
     print(f"Ingested {len(cases)} cases into ChromaDB")
     return len(cases)
+
+
+def delete_case_from_vector_store(
+    case_id: str,
+    chroma_client: chromadb.ClientAPI | None = None,
+) -> None:
+    """Remove a soft-deleted case from ChromaDB and clear retrieval cache."""
+    try:
+        from app.rag.retriever import clear_retrieval_cache
+        collection = _get_chroma_collection(chroma_client) if chroma_client else _get_chroma_collection()
+        collection.delete(ids=[case_id])
+        clear_retrieval_cache()
+    except Exception as e:
+        logger.debug("vector_delete_skipped", case_id=case_id, error=str(e))
 
 
 if __name__ == "__main__":

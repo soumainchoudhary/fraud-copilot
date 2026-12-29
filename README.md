@@ -1,11 +1,11 @@
 # 🔍 Fraud Investigation Copilot
 
-A production-ready, full-stack fraud detection and investigation platform combining:
-1. **Real-Time Fraud Scoring Engine** — XGBoost model with Explainable AI (TreeSHAP & log-odds forensic feature attributions)
-2. **RAG Investigation Assistant** — Natural language Q&A over indexed fraud cases with cited answers (ChromaDB + Google Gemini)
-3. **Case Management API** — Searchable, paginated repository of 200 forensic investigation records with mule network linking
-4. **Interactive Glassmorphic Dashboard** — Modern dark cybersecurity UI with radial risk gauge, XAI cards, Copilot chat, and Case Explorer
-5. **Enterprise Security Hardening** — OWASP security headers, sliding-window rate limiting, timing-safe API key authentication, and anti-prompt injection defenses
+A production-ready, full-stack fraud detection, investigation, and compliance platform combining:
+1. **Real-Time & Batch Fraud Scoring Engine** — XGBoost model with Explainable AI (TreeSHAP & linear feature attributions), PSI concept drift monitoring, and asynchronous Champion/Challenger shadow scoring
+2. **Hybrid RAG Investigation Assistant** — Natural language Q&A over indexed fraud cases combining BM25 sparse keyword search and ChromaDB dense vector search via Reciprocal Rank Fusion (RRF), synthesized with Google Gemini
+3. **Multi-Tenant Case Management, Entity Graph & SAR Compliance** — SQLite/PostgreSQL persistence with immutable audit trails, NetworkX mule-ring detection, FinCEN BSA XML/JSON SAR exports, and role-based PII redaction
+4. **Interactive Frosted-Glass Dashboard & WebSocket Live Stream** — Light whitish-blue fintech UI with SVG risk gauge, XAI cards, live WebSocket transaction ticker, Copilot chat, Case Explorer, and Canvas network graph visualizer
+5. **Enterprise Security Hardening** — OWASP security headers (including WebSocket-ready CSP), Redis/in-memory sliding-window rate limiting, constant-time API key auth, RBAC, and anti-prompt injection defenses
 
 ---
 
@@ -38,9 +38,11 @@ flowchart TD
         XAI["Explainable AI Engine\n(TreeSHAP + Log-Odds Attribution)"]
     end
 
-    subgraph RAG["Retrieval-Augmented Generation"]
-        CHROMA["ChromaDB Vector Store\n(sentence-transformers all-MiniLM-L6-v2)"]
-        GEMINI["Google Gemini 3.8 Flash\n(Grounded Cited Synthesis)"]
+    subgraph RAG["Hybrid RAG"]
+        BM25["BM25 Sparse Index\n(Exact UPI/Account Tokens)"]
+        CHROMA["ChromaDB Vector Store\n(all-MiniLM-L6-v2)"]
+        RRF["Reciprocal Rank Fusion"]
+        GEMINI["Google Gemini\n(Grounded Cited Synthesis)"]
     end
 
     UI --> MW_H
@@ -50,8 +52,9 @@ flowchart TD
     MW_A --> Backend
 
     SCORE --> FE --> XGB --> XAI
-    CASES --> DATA[("data/synthetic_cases.json")]
-    ASK --> SAN --> CHROMA --> GEMINI
+    CASES --> DATA[("SQLite / PostgreSQL\n+ NetworkX Entity Graph")]
+    ASK --> SAN --> BM25 --> RRF --> GEMINI
+    SAN --> CHROMA --> RRF
 ```
 
 ---
@@ -271,20 +274,17 @@ curl http://localhost:8000/metrics
 
 ## 🧪 Testing
 
-The repository maintains a comprehensive automated test suite with 100% pass rate:
+The repository maintains a comprehensive automated test suite across 11 modules covering API contracts, database persistence, concept drift, entity graphs, hybrid RAG, RBAC, FinCEN SAR generation, scoring, security, and WebSocket streaming:
 
 ```bash
 pytest tests/ -v --tb=short
 ```
 
-```
-tests/test_api.py ..................... PASSED
-tests/test_rag.py ............ PASSED
-tests/test_scoring.py ............. PASSED
-tests/test_security.py ................. PASSED
-
-============================= 64 passed in 15.14s =============================
-```
+Test modules in `tests/`:
+* `test_api.py`, `test_scoring.py`, `test_drift.py`
+* `test_rag.py`, `test_hybrid_rag.py`
+* `test_db.py`, `test_graph.py`, `test_sar.py`
+* `test_security.py`, `test_rbac.py`, `test_stream.py`
 
 ---
 

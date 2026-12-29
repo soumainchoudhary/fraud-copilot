@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import threading
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Optional
@@ -31,6 +32,7 @@ class BM25Index:
     def __init__(self, k1: float = 1.5, b: float = 0.75):
         self.k1 = k1
         self.b = b
+        self._lock = threading.RLock()
         self.documents: list[dict[str, Any]] = []
         self.doc_lengths: list[int] = []
         self.avg_doc_len: float = 0.0
@@ -41,83 +43,85 @@ class BM25Index:
 
     def fit(self, docs: list[dict[str, Any]]) -> None:
         """Index a list of documents. Each doc must have 'case_id' and 'document' (or 'text')."""
-        self.documents = docs
-        self.doc_count = len(docs)
-        self.term_freqs = []
-        self.doc_freqs = defaultdict(int)
-        self.doc_lengths = []
+        with self._lock:
+            self.documents = list(docs)
+            self.doc_count = len(docs)
+            self.term_freqs = []
+            self.doc_freqs = defaultdict(int)
+            self.doc_lengths = []
 
-        total_length = 0
-        for doc in docs:
-            content = doc.get("document") or doc.get("complaint_text", "")
-            # Also append key identifiers to doc text for exact matching
-            identifiers = " ".join([
-                str(doc.get("case_id", "")),
-                str(doc.get("transaction_id", "")),
-                str(doc.get("account_number", "")),
-                str(doc.get("upi_id", "")),
-                str(doc.get("account_holder", "")),
-            ])
-            full_text = f"{identifiers} {content} {doc.get('investigator_notes', '')}"
+            total_length = 0
+            for doc in docs:
+                content = doc.get("document") or doc.get("complaint_text", "")
+                identifiers = " ".join([
+                    str(doc.get("case_id", "")),
+                    str(doc.get("transaction_id", "")),
+                    str(doc.get("account_number", "")),
+                    str(doc.get("upi_id", "")),
+                    str(doc.get("account_holder", "")),
+                ])
+                full_text = f"{identifiers} {content} {doc.get('investigator_notes', '')}"
 
-            tokens = tokenize_financial_text(full_text)
-            length = len(tokens)
-            self.doc_lengths.append(length)
-            total_length += length
+                tokens = tokenize_financial_text(full_text)
+                length = len(tokens)
+                self.doc_lengths.append(length)
+                total_length += length
 
-            tf = Counter(tokens)
-            self.term_freqs.append(tf)
-            for token in tf.keys():
-                self.doc_freqs[token] += 1
+                tf = Counter(tokens)
+                self.term_freqs.append(tf)
+                for token in tf.keys():
+                    self.doc_freqs[token] += 1
 
-        self.avg_doc_len = (total_length / self.doc_count) if self.doc_count > 0 else 0.0
+            self.avg_doc_len = (total_length / self.doc_count) if self.doc_count > 0 else 0.0
 
-        # Calculate Okapi BM25 Robertson-Spärck Jones IDF
-        self.idf = {}
-        for token, df in self.doc_freqs.items():
-            self.idf[token] = math.log(((self.doc_count - df + 0.5) / (df + 0.5)) + 1.0)
+            self.idf = {}
+            for token, df in self.doc_freqs.items():
+                self.idf[token] = math.log(((self.doc_count - df + 0.5) / (df + 0.5)) + 1.0)
 
-        logger.info("bm25_index_built", doc_count=self.doc_count, vocab_size=len(self.idf))
+            logger.info("bm25_index_built", doc_count=self.doc_count, vocab_size=len(self.idf))
 
     def search(self, query: str, top_k: int = 10) -> list[dict[str, Any]]:
         """Score documents against query string using BM25."""
-        if not self.documents or not query.strip():
+        if not query.strip():
             return []
 
         query_tokens = tokenize_financial_text(query)
         if not query_tokens:
             return []
 
-        scores: list[tuple[int, float]] = []
+        with self._lock:
+            if not self.documents:
+                return []
+            scores: list[tuple[int, float]] = []
 
-        for idx in range(self.doc_count):
-            tf = self.term_freqs[idx]
-            doc_len = self.doc_lengths[idx]
-            len_norm = 1.0 - self.b + self.b * (doc_len / (self.avg_doc_len or 1.0))
+            for idx in range(self.doc_count):
+                tf = self.term_freqs[idx]
+                doc_len = self.doc_lengths[idx]
+                len_norm = 1.0 - self.b + self.b * (doc_len / (self.avg_doc_len or 1.0))
 
-            doc_score = 0.0
-            for token in query_tokens:
-                if token in tf and token in self.idf:
-                    count = tf[token]
-                    term_score = self.idf[token] * ((count * (self.k1 + 1.0)) / (count + self.k1 * len_norm))
-                    doc_score += term_score
+                doc_score = 0.0
+                for token in query_tokens:
+                    if token in tf and token in self.idf:
+                        count = tf[token]
+                        term_score = self.idf[token] * ((count * (self.k1 + 1.0)) / (count + self.k1 * len_norm))
+                        doc_score += term_score
 
-            if doc_score > 0.0:
-                scores.append((idx, doc_score))
+                if doc_score > 0.0:
+                    scores.append((idx, doc_score))
 
-        scores.sort(key=lambda x: x[1], reverse=True)
-        top_results = scores[:top_k]
+            scores.sort(key=lambda x: x[1], reverse=True)
+            top_results = scores[:top_k]
 
-        results = []
-        for idx, score in top_results:
-            orig = self.documents[idx]
-            results.append({
-                "case_id": orig.get("case_id"),
-                "document": orig.get("document") or orig.get("complaint_text", ""),
-                "score": round(score, 4),
-                "metadata": orig.get("metadata") or orig,
-            })
-        return results
+            results = []
+            for idx, score in top_results:
+                orig = self.documents[idx]
+                results.append({
+                    "case_id": orig.get("case_id"),
+                    "document": orig.get("document") or orig.get("complaint_text", ""),
+                    "score": round(score, 4),
+                    "metadata": orig.get("metadata") or orig,
+                })
+            return results
 
 
 _global_bm25: BM25Index | None = None
@@ -130,6 +134,15 @@ def get_bm25_index() -> BM25Index:
         return _global_bm25
 
     _global_bm25 = BM25Index()
+    try:
+        from app.db.repository import repository
+        cases = repository.get_all_active_cases_dict()
+        if cases:
+            _global_bm25.fit(cases)
+            return _global_bm25
+    except Exception as e:
+        logger.debug("bm25_repo_load_deferred", error=str(e))
+
     cases_file = Path("data/synthetic_cases.json")
     if cases_file.exists():
         try:
@@ -138,6 +151,15 @@ def get_bm25_index() -> BM25Index:
             _global_bm25.fit(cases)
         except Exception as e:
             logger.error("failed_initializing_bm25_from_file", error=str(e))
+    return _global_bm25
+
+
+def refresh_bm25_index(cases: list[dict[str, Any]]) -> BM25Index:
+    """Rebuild the global singleton BM25 index from updated case records."""
+    global _global_bm25
+    if _global_bm25 is None:
+        _global_bm25 = BM25Index()
+    _global_bm25.fit(cases)
     return _global_bm25
 
 

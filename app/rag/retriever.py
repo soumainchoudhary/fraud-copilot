@@ -1,6 +1,7 @@
 """Vector search over ChromaDB fraud case collection."""
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 import chromadb
@@ -13,6 +14,7 @@ logger = structlog.get_logger(__name__)
 
 _collection: chromadb.Collection | None = None
 _retrieval_cache: dict[tuple[str, int], list[dict[str, Any]]] = {}
+_cache_lock = threading.Lock()
 _MAX_CACHE_SIZE = 256
 
 
@@ -43,8 +45,8 @@ def get_collection() -> chromadb.Collection:
 
 def clear_retrieval_cache() -> None:
     """Clear the in-memory query retrieval cache."""
-    global _retrieval_cache
-    _retrieval_cache.clear()
+    with _cache_lock:
+        _retrieval_cache.clear()
 
 
 def retrieve(
@@ -64,10 +66,12 @@ def retrieve(
     """
     global _retrieval_cache
 
-    # If using default collection, check in-memory LRU cache
+    # If using default collection, check thread-safe in-memory LRU cache
     cache_key = (query.strip().lower(), top_k)
-    if collection is None and cache_key in _retrieval_cache:
-        return _retrieval_cache[cache_key]
+    if collection is None:
+        with _cache_lock:
+            if cache_key in _retrieval_cache:
+                return list(_retrieval_cache[cache_key])
 
     coll = collection or get_collection()
 
@@ -96,9 +100,10 @@ def retrieve(
 
     # Cache result if using default collection
     if collection is None:
-        if len(_retrieval_cache) >= _MAX_CACHE_SIZE:
-            _retrieval_cache.pop(next(iter(_retrieval_cache)))
-        _retrieval_cache[cache_key] = retrieved
+        with _cache_lock:
+            if len(_retrieval_cache) >= _MAX_CACHE_SIZE:
+                _retrieval_cache.pop(next(iter(_retrieval_cache)))
+            _retrieval_cache[cache_key] = list(retrieved)
 
     logger.info(
         "cases_retrieved",

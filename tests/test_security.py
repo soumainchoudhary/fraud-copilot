@@ -36,6 +36,7 @@ class TestSecurityHeaders:
         assert "Permissions-Policy" in headers
         assert "Content-Security-Policy" in headers
         assert "default-src 'self'" in headers["Content-Security-Policy"]
+        assert "ws: wss:" in headers["Content-Security-Policy"]
 
     def test_security_headers_present_on_dashboard(self, client: TestClient):
         response = client.get("/")

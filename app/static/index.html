@@ -3,466 +3,870 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Fraud Investigation Copilot | Real-time Scoring & RAG Assistant</title>
-  <meta name="description" content="Production-ready real-time transaction fraud scoring with XGBoost and grounded natural language case investigation with Gemini & ChromaDB." />
+  <title>Fraud Copilot | Skeuomorphic Risk &amp; Investigation Console</title>
+  <meta name="description" content="Enterprise real-time transaction fraud scoring with XGBoost, TreeSHAP explainability, Hybrid RAG investigation, and FinCEN SAR compliance." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261229a" />
 </head>
 <body>
-  <!-- Ambient background glow -->
-  <div class="glow-sphere glow-1"></div>
-  <div class="glow-sphere glow-2"></div>
-  <div class="glow-sphere glow-3"></div>
-
-  <!-- Header -->
-  <header class="app-header">
-    <div class="header-content">
+  <!-- SIGN-IN GATE (Default View Until Authenticated) -->
+  <main id="signin-view" class="signin-split">
+    <div class="story">
       <div class="brand">
         <div class="brand-badge">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
             <path d="M9 12l2 2 4-4"/>
           </svg>
         </div>
         <div>
-          <h1 class="brand-title">Fraud Copilot</h1>
-          <span class="brand-subtitle">AI Scoring Engine &amp; Investigation Assistant</span>
+          <div class="brand-title">Fraud Copilot <span class="brand-version-chip">v2.0</span></div>
+          <span class="brand-subtitle">Enterprise Risk &amp; Forensics</span>
         </div>
       </div>
 
-      <!-- Navigation Tabs -->
-      <nav class="nav-tabs" role="tablist">
-        <button class="nav-tab active" id="tab-scoring-btn" onclick="switchTab('scoring')" role="tab" aria-selected="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-          Risk Scoring
-        </button>
-        <button class="nav-tab" id="tab-copilot-btn" onclick="switchTab('copilot')" role="tab" aria-selected="false">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-          Investigation Copilot
-        </button>
-        <button class="nav-tab" id="tab-cases-btn" onclick="switchTab('cases')" role="tab" aria-selected="false">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-          Case Explorer
-        </button>
-      </nav>
-
-      <!-- System Status Pills -->
-      <div class="system-status">
-        <span id="system-clock" class="mono text-muted" style="font-size: 0.8rem; padding: 5px 10px; background: #ffffff; border-radius: 6px; border: 1px solid #cbd5e1; box-shadow: var(--shadow-sm);">--:--:-- UTC</span>
-        <button class="btn btn-secondary btn-sm" onclick="openBatchModal()" id="btn-open-batch" title="Launch Batch Scoring Simulator" style="border-radius: 9999px; padding: 5px 14px; font-size: 0.75rem; display: flex; align-items: center; gap: 6px; border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8;">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-          <span>Batch Simulator</span>
-        </button>
-        <button class="btn btn-secondary btn-sm" onclick="promptApiKey()" id="api-key-btn" title="Configure X-API-Key header" style="border-radius: 9999px; padding: 5px 14px; font-size: 0.75rem; display: flex; align-items: center; gap: 6px; border-color: #cbd5e1; background: #ffffff; color: #334155;">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-          <span id="api-key-label">API Key: Dev</span>
-        </button>
-        <div class="status-pill" id="ml-status-pill">
-          <span class="pulse-dot green"></span>
-          <span class="status-label">ML Model Active</span>
-        </div>
-        <div class="status-pill" id="rag-status-pill">
-          <span class="pulse-dot cyan"></span>
-          <span class="status-label" id="cases-count-label">ChromaDB Connected</span>
-        </div>
-      </div>
-    </div>
-  </header>
-
-  <!-- Live Stream Ticker -->
-  <div class="live-stream-ticker glass" id="live-stream-ticker-bar">
-    <div class="ticker-badge">
-      <span class="pulse-dot green" id="ws-pulse-dot"></span>
-      <span id="ws-status-text">WS LIVE STREAM</span>
-    </div>
-    <div class="ticker-feed-container" id="ticker-feed">
-      <div class="ticker-pill low">
-        <span>⚡ Connected to real-time transaction event stream (/ws/live-transactions)</span>
-      </div>
-    </div>
-    <button class="btn btn-secondary btn-sm" onclick="triggerSimulatedStream()" id="btn-stream-sim" style="border-radius: 9999px; padding: 4px 12px; font-size: 0.75rem; white-space: nowrap; border-color: #fde68a; background: #fffbeb; color: #b45309;">
-      ⚡ Simulate Stream Burst
-    </button>
-  </div>
-
-  <!-- Metrics Ribbon -->
-  <section class="metrics-ribbon" aria-label="System Metrics">
-    <div class="metric-card">
-      <div class="metric-icon purple">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-      </div>
       <div>
-        <div class="metric-value" id="stat-total-cases">200</div>
-        <div class="metric-title">Total Flagged Cases</div>
+        <p class="story-headline">
+          Detect in real time.
+          <br />
+          <span>Explain every decision.</span>
+        </p>
+        <svg class="transfer-art" viewBox="0 0 480 260" fill="none" aria-hidden="true">
+          <defs>
+            <pattern id="fc-points" width="18" height="18" patternUnits="userSpaceOnUse">
+              <circle cx="6" cy="6" r="1" fill="#63b893" />
+            </pattern>
+            <path id="fc-layer" d="M130 88 Q120 82 130 76L222 24Q240 14 258 24L350 76Q360 82 350 88L258 140Q240 150 222 140Z" />
+          </defs>
+          <rect width="480" height="260" fill="url(#fc-points)" />
+          <g stroke="#42b386" stroke-width="1.5">
+            <path d="M240 142 66 52m174 90L414 52M240 124 66 214m174-90 174 90M176 134H50m260 0h120" stroke-dasharray="5 5" />
+            <circle cx="66" cy="52" r="10" fill="#fcfaf4" /><circle cx="66" cy="52" r="4" fill="#42b386" />
+            <circle cx="414" cy="52" r="10" fill="#fcfaf4" /><circle cx="414" cy="52" r="4" fill="#d4be96" />
+            <circle cx="66" cy="214" r="10" fill="#fcfaf4" /><circle cx="66" cy="214" r="4" fill="#d4be96" />
+            <circle cx="414" cy="214" r="10" fill="#fcfaf4" /><circle cx="414" cy="214" r="4" fill="#42b386" />
+            <circle cx="50" cy="134" r="10" fill="#fcfaf4" /><circle cx="50" cy="134" r="4" fill="#6ddbb0" />
+            <circle cx="430" cy="134" r="10" fill="#fcfaf4" /><circle cx="430" cy="134" r="4" fill="#6ddbb0" />
+          </g>
+          <use href="#fc-layer" y="96" fill="#bcecd6" stroke="#6cc9a2" stroke-dasharray="5 4" />
+          <use href="#fc-layer" y="60" fill="#98e6c5" stroke="#42b386" stroke-width="2" />
+          <use href="#fc-layer" y="28" fill="#efe6d5" stroke="#cbb896" stroke-width="2" />
+          <use href="#fc-layer" fill="#fcfaf4" stroke="#ffffff" stroke-width="1.5" />
+          <circle cx="324" cy="102" r="24" fill="#6ddbb0" stroke="#fcfaf4" stroke-width="3.5" />
+          <path d="m314 102 7 7 13-14" stroke="#0e3829" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
       </div>
+
+      <span aria-hidden="true"></span>
     </div>
-    <div class="metric-card">
-      <div class="metric-icon red">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-      </div>
-      <div>
-        <div class="metric-value" id="stat-escalated-cases">--</div>
-        <div class="metric-title">Escalated (L2 Review)</div>
-      </div>
+
+    <div class="login-area">
+      <section class="login-box">
+        <div>
+          <span class="eyebrow">Sentinel Operations</span>
+          <h1 style="font-size: 1.65rem; font-weight: 800; letter-spacing: -0.025em;">Sign in to Fraud Copilot</h1>
+          <p class="panel-subtitle">Enter your credentials to access your workspace.</p>
+        </div>
+
+        <div id="signin-error" class="login-error-banner" style="display: none;"></div>
+
+        <form id="signin-form" class="login-card" onsubmit="handleCredentialLogin(event)">
+          <div class="form-row" style="grid-template-columns: 1fr 1fr; margin-bottom: 0;">
+            <div class="form-group">
+              <label for="login-email">Work / Account Email</label>
+              <input type="text" id="login-email" required placeholder="name@company.com" />
+            </div>
+            <div class="form-group">
+              <label for="login-password">Password</label>
+              <input type="password" id="login-password" required placeholder="••••••••" style="font-family: var(--font-sans);" />
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary" id="login-submit-btn">Sign In</button>
+        </form>
+
+        <div id="demo-accounts-section">
+          <span class="eyebrow" style="margin-bottom: 8px;">Quick Sign In</span>
+          <div class="identities" id="demo-accounts-list">
+            <div class="xai-empty" style="padding: 14px;">Loading accounts...</div>
+          </div>
+        </div>
+      </section>
     </div>
-    <div class="metric-card">
-      <div class="metric-icon amber">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-      </div>
-      <div>
-        <div class="metric-value" id="stat-under-review">--</div>
-        <div class="metric-title">Under Review</div>
-      </div>
-    </div>
-    <div class="metric-card">
-      <div class="metric-icon green">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
-      </div>
-      <div>
-        <div class="metric-value" id="stat-resolved-cases">--</div>
-        <div class="metric-title">Resolved / Closed</div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Main App Container -->
-  <main class="app-main">
-
-    <!-- TAB 1: RISK SCORING SIMULATOR -->
-    <section class="tab-pane active" id="pane-scoring" role="tabpanel">
-      <div class="pane-grid">
-        <!-- Left: Transaction Input & Presets -->
-        <div class="panel glass">
-          <div class="panel-header">
-            <div>
-              <h2 class="panel-title">Transaction Simulator</h2>
-              <p class="panel-subtitle">Test real-time fraud probability scoring and inspect XAI feature attribution</p>
-            </div>
-            <button class="btn btn-secondary btn-sm" onclick="randomizeFeatures()">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
-              Randomize
-            </button>
-          </div>
-
-          <!-- Scenario Presets -->
-          <div class="presets-section">
-            <span class="presets-label">Quick Scenarios:</span>
-            <div class="presets-grid">
-              <button class="preset-btn" onclick="applyPreset('legit')">
-                <span class="preset-dot green"></span>
-                <span>Normal Purchase (€24.50)</span>
-              </button>
-              <button class="preset-btn" onclick="applyPreset('fraud_heavy')">
-                <span class="preset-dot red"></span>
-                <span>Extreme Anomaly (€550.00)</span>
-              </button>
-              <button class="preset-btn" onclick="applyPreset('structuring')">
-                <span class="preset-dot amber"></span>
-                <span>Structuring / Night (€149.99)</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Transaction Form -->
-          <form id="score-form" onsubmit="handleScoreSubmit(event)">
-            <div class="form-row">
-              <div class="form-group">
-                <label for="txn-id">Transaction ID</label>
-                <input type="text" id="txn-id" required value="TXN-SIM-7842" />
-              </div>
-              <div class="form-group">
-                <label for="txn-amount">Amount (€)</label>
-                <input type="number" id="txn-amount" step="0.01" required value="149.99" />
-              </div>
-              <div class="form-group">
-                <label for="txn-time">Time (Seconds elapsed)</label>
-                <input type="number" id="txn-time" step="1" required value="43200" />
-              </div>
-            </div>
-
-            <!-- Key PCA Dimensions Highlight -->
-            <div class="feature-sliders-group">
-              <div class="group-header">
-                <span class="group-title">Key Latent Fraud Signatures (PCA)</span>
-                <span class="group-caption">Values typically range from -10 to +10</span>
-              </div>
-              <div class="sliders-grid">
-                <div class="slider-box">
-                  <div class="slider-label">
-                    <span>V14 (Primary Compromise)</span>
-                    <span class="slider-val" id="val-v14">-0.14</span>
-                  </div>
-                  <input type="range" id="slider-v14" min="-10" max="10" step="0.1" value="-0.14" oninput="updateSlider('v14')" />
-                </div>
-                <div class="slider-box">
-                  <div class="slider-label">
-                    <span>V12 (Device Signature)</span>
-                    <span class="slider-val" id="val-v12">1.07</span>
-                  </div>
-                  <input type="range" id="slider-v12" min="-10" max="10" step="0.1" value="1.07" oninput="updateSlider('v12')" />
-                </div>
-                <div class="slider-box">
-                  <div class="slider-label">
-                    <span>V10 (Auth Profile)</span>
-                    <span class="slider-val" id="val-v10">-0.17</span>
-                  </div>
-                  <input type="range" id="slider-v10" min="-10" max="10" step="0.1" value="-0.17" oninput="updateSlider('v10')" />
-                </div>
-                <div class="slider-box">
-                  <div class="slider-label">
-                    <span>V4 (Merchant Risk)</span>
-                    <span class="slider-val" id="val-v4">1.38</span>
-                  </div>
-                  <input type="range" id="slider-v4" min="-10" max="10" step="0.1" value="1.38" oninput="updateSlider('v4')" />
-                </div>
-              </div>
-            </div>
-
-            <!-- Expandable PCA features container -->
-            <details class="pca-details">
-              <summary>View & Customize Remaining PCA Features (V1–V28)</summary>
-              <div class="pca-inputs-grid" id="pca-grid">
-                <!-- Dynamically generated inputs -->
-              </div>
-            </details>
-
-            <div class="form-actions">
-              <button type="submit" class="btn btn-primary" id="score-submit-btn">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
-                Score Transaction
-              </button>
-            </div>
-          </form>
-        </div>
-
-        <!-- Right: Score Gauge & XAI Explanations -->
-        <div class="panel glass score-results-panel">
-          <div class="panel-header">
-            <h2 class="panel-title">Inference & Explainability</h2>
-            <span class="badge" id="model-version-badge">xgboost-v1</span>
-          </div>
-
-          <!-- Circular Risk Gauge -->
-          <div class="gauge-container">
-            <div class="gauge-wrapper">
-              <svg class="gauge-svg" viewBox="0 0 200 200">
-                <circle class="gauge-bg" cx="100" cy="100" r="80"></circle>
-                <circle class="gauge-progress" id="gauge-circle" cx="100" cy="100" r="80"></circle>
-              </svg>
-              <div class="gauge-text">
-                <span class="gauge-value" id="gauge-score">0.0%</span>
-                <span class="gauge-label">Risk Probability</span>
-              </div>
-            </div>
-
-            <div class="decision-badge-container">
-              <div class="decision-pill clean" id="decision-pill">
-                <span class="decision-dot"></span>
-                <span id="decision-text">CLEAN TRANSACTION</span>
-              </div>
-              <div class="latency-info" id="latency-info">Threshold: 94.5% • Ready</div>
-            </div>
-          </div>
-
-          <!-- Explainable AI Section -->
-          <div class="xai-section">
-            <div class="xai-header">
-              <h3 class="xai-title">Forensic Feature Attribution</h3>
-              <span class="xai-subtitle">Local contributions pushing risk score</span>
-            </div>
-
-            <div class="xai-factors-list" id="xai-factors-list">
-              <div class="xai-empty">
-                Run a transaction scoring to view Explainable AI risk factor attributions.
-              </div>
-            </div>
-          </div>
-
-          <!-- MLOps Drift & Shadow Health Widget -->
-          <div class="model-health-panel glass">
-            <div class="panel-header" style="padding-bottom: 0.5rem;">
-              <div>
-                <h3 class="panel-title" style="font-size: 0.95rem; display: flex; align-items: center; gap: 8px;">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--accent-primary);"><path d="M12 20v-6M6 20V10M18 20V4"/></svg>
-                  MLOps Concept Drift &amp; Shadow Scorer
-                </h3>
-                <span class="panel-subtitle" style="font-size: 0.75rem;">Continuous Population Stability Index (PSI) &amp; Champion vs Challenger agreement</span>
-              </div>
-              <button class="btn btn-secondary btn-sm" onclick="refreshDriftAndShadow()" style="padding: 2px 8px; font-size: 0.75rem;">Refresh</button>
-            </div>
-            <div class="drift-metrics-grid">
-              <div class="drift-stat-card">
-                <span class="drift-stat-label">Max Feature PSI</span>
-                <div class="drift-stat-value" id="drift-psi-val">0.021</div>
-                <span class="badge badge-green" id="drift-status-badge" style="font-size: 0.68rem; align-self: flex-start;">HEALTHY</span>
-              </div>
-              <div class="drift-stat-card">
-                <span class="drift-stat-label">Model Agreement</span>
-                <div class="drift-stat-value" id="shadow-agreement-val" style="color: var(--accent-cyan);">98.6%</div>
-                <span class="text-muted" style="font-size: 0.7rem;">Decision consensus</span>
-              </div>
-              <div class="drift-stat-card">
-                <span class="drift-stat-label">Score Divergence (MAE)</span>
-                <div class="drift-stat-value" id="shadow-mae-val" style="color: var(--accent-amber);">0.018</div>
-                <span class="text-muted" style="font-size: 0.7rem;">Mean score delta</span>
-              </div>
-              <div class="drift-stat-card">
-                <span class="drift-stat-label">Shadow Latency</span>
-                <div class="drift-stat-value" id="shadow-latency-val" style="color: var(--accent-green);">0.45 ms</div>
-                <span class="text-muted" style="font-size: 0.7rem;">Non-blocking thread</span>
-              </div>
-            </div>
-            <div class="monitored-features-row" id="monitored-features-pills">
-              <span class="feature-drift-pill"><span>Amount:</span> <strong>0.019 (Stable)</strong></span>
-              <span class="feature-drift-pill"><span>V14:</span> <strong>0.021 (Stable)</strong></span>
-              <span class="feature-drift-pill"><span>V10:</span> <strong>0.015 (Stable)</strong></span>
-              <span class="feature-drift-pill"><span>V4:</span> <strong>0.012 (Stable)</strong></span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 2: INVESTIGATION COPILOT (RAG) -->
-    <section class="tab-pane" id="pane-copilot" role="tabpanel">
-      <div class="copilot-layout">
-        <!-- Chat Area -->
-        <div class="panel glass chat-panel">
-          <div class="panel-header chat-header">
-            <div class="copilot-identity">
-              <div class="copilot-avatar">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a10 10 0 0 1 10 10c0 5.523-4.477 10-10 10S2 17.523 2 12 6.477 2 12 2m0 5v4m0 4h.01"/></svg>
-              </div>
-              <div>
-                <h2 class="panel-title">Investigation Copilot</h2>
-                <p class="panel-subtitle">Natural language retrieval over 200 flagged fraud cases with grounded citations</p>
-              </div>
-            </div>
-            <button class="btn btn-secondary btn-sm" onclick="clearChat()">Clear Chat</button>
-          </div>
-
-          <!-- Suggestions ribbon -->
-          <div class="quick-prompts">
-            <span class="prompts-label">Suggested Queries:</span>
-            <button class="prompt-chip" onclick="applyPrompt('Which accounts have risk scores above 80%?')">
-              High-Risk Accounts (>80%)
-            </button>
-            <button class="prompt-chip" onclick="applyPrompt('What cases involve mule account networks?')">
-              Mule Account Networks
-            </button>
-            <button class="prompt-chip" onclick="applyPrompt('Find unauthorized ATM withdrawals flagged in Mumbai')">
-              ATM Geolocation Anomalies
-            </button>
-            <button class="prompt-chip" onclick="applyPrompt('Show cases with FIR under Section 420 IPC')">
-              Section 420 IPC Cases
-            </button>
-          </div>
-
-          <!-- Chat messages feed -->
-          <div class="chat-messages" id="chat-messages">
-            <!-- Welcome message -->
-            <div class="chat-msg assistant">
-              <div class="msg-avatar">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-              </div>
-              <div class="msg-bubble">
-                <p>Hello Investigator. I am your <strong>Fraud Investigation Copilot</strong>. I have indexed <strong>200 synthetic fraud investigation records</strong> into ChromaDB.</p>
-                <p>You can ask me questions regarding account holders, flagged UPI IDs, suspicious merchants, mule networks, or high-risk transaction patterns.</p>
-              </div>
-            </div>
-          </div>
-
-          <!-- Chat Input Bar -->
-          <form class="chat-input-bar" onsubmit="handleAskSubmit(event)">
-            <input type="text" id="chat-input" placeholder="Ask a question about flagged cases or accounts (e.g. Which UPI IDs are linked to mule accounts?)..." required autocomplete="off" />
-            <div class="chat-actions">
-              <div class="top-k-select">
-                <label for="top-k-input">Retrieve</label>
-                <select id="top-k-input">
-                  <option value="3">Top 3</option>
-                  <option value="5" selected>Top 5</option>
-                  <option value="10">Top 10</option>
-                </select>
-              </div>
-              <button type="submit" class="btn btn-primary" id="ask-btn">
-                <span>Ask</span>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 3: CASE EXPLORER -->
-    <section class="tab-pane" id="pane-cases" role="tabpanel">
-      <div class="panel glass">
-        <div class="panel-header">
-          <div>
-            <h2 class="panel-title">Flagged Case Explorer</h2>
-            <p class="panel-subtitle">Browse, search, and inspect the synthetic fraud case repository</p>
-          </div>
-          <button class="btn btn-secondary btn-sm" onclick="loadCases()">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
-            Refresh
-          </button>
-        </div>
-
-        <!-- Filter Toolbar -->
-        <div class="filter-toolbar">
-          <div class="search-box">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input type="text" id="case-search-input" placeholder="Search by Case ID, Account, UPI ID, or Name..." oninput="debounceCaseSearch()" />
-          </div>
-
-          <div class="filter-pills">
-            <button class="filter-pill active" onclick="setCaseStatusFilter('all', this)">All</button>
-            <button class="filter-pill" onclick="setCaseStatusFilter('escalated', this)">Escalated</button>
-            <button class="filter-pill" onclick="setCaseStatusFilter('open', this)">Open</button>
-            <button class="filter-pill" onclick="setCaseStatusFilter('under_review', this)">Under Review</button>
-            <button class="filter-pill" onclick="setCaseStatusFilter('resolved', this)">Resolved</button>
-          </div>
-        </div>
-
-        <!-- Cases Table -->
-        <div class="table-responsive">
-          <table class="cases-table">
-            <thead>
-              <tr>
-                <th>Case ID</th>
-                <th>Account Holder</th>
-                <th>UPI ID</th>
-                <th>Amount</th>
-                <th>Risk Score</th>
-                <th>Status</th>
-                <th>Timestamp</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody id="cases-table-body">
-              <tr>
-                <td colspan="8" class="text-center py-4">Loading cases...</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <!-- Table Pagination -->
-        <div class="pagination-bar">
-          <span class="page-info" id="page-info">Showing 1-20 of 200 cases</span>
-          <div class="page-buttons">
-            <button class="btn btn-secondary btn-sm" id="btn-prev-page" onclick="changePage(-1)" disabled>Previous</button>
-            <span class="current-page-num" id="current-page-num">1</span>
-            <button class="btn btn-secondary btn-sm" id="btn-next-page" onclick="changePage(1)">Next</button>
-          </div>
-        </div>
-      </div>
-    </section>
   </main>
 
-  <!-- Case Details Modal -->
+  <div class="shell" id="app-shell" style="display: none;">
+    <!-- Sticky Dark-Navy Command Sidebar (Continuity OS Pattern) -->
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <div class="brand">
+          <div class="brand-badge">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              <path d="M9 12l2 2 4-4"/>
+            </svg>
+          </div>
+          <div>
+            <div class="brand-title">Fraud Copilot <span class="brand-version-chip">v2.0</span></div>
+            <span class="brand-subtitle">Forensic &amp; XAI Console</span>
+          </div>
+        </div>
+        <button type="button" class="menu-btn" aria-label="Toggle navigation" aria-controls="side-menu" aria-expanded="false" onclick="toggleSideMenu(this)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M3 6h18M3 12h18M3 18h18"/>
+          </svg>
+        </button>
+      </div>
+
+      <div id="side-menu">
+        <h2 class="nav-section">Workstation</h2>
+        <nav class="nav-list" role="tablist" aria-label="Primary Console Views">
+          <button type="button" class="nav-tab" id="tab-customer-btn" data-tab="customer" onclick="switchTab('customer')" role="tab" aria-selected="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            My Account &amp; Disputes
+          </button>
+          <button type="button" class="nav-tab" id="tab-admin-btn" data-tab="admin" onclick="switchTab('admin')" role="tab" aria-selected="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+            Admin Governance
+          </button>
+          <button type="button" class="nav-tab" id="tab-scoring-btn" data-tab="scoring" onclick="switchTab('scoring')" role="tab" aria-selected="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+            Risk Scoring
+          </button>
+          <button type="button" class="nav-tab" id="tab-cases-btn" data-tab="cases" onclick="switchTab('cases')" role="tab" aria-selected="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            Case Explorer
+          </button>
+          <button type="button" class="nav-tab" id="tab-compliance-btn" data-tab="compliance" onclick="switchTab('compliance')" role="tab" aria-selected="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            Compliance &amp; SAR
+          </button>
+          <button type="button" class="nav-tab" id="tab-copilot-btn" data-tab="copilot" onclick="switchTab('copilot')" role="tab" aria-selected="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            Investigation Copilot
+          </button>
+        </nav>
+
+        <div id="sidebar-sim-section">
+          <h2 class="nav-section">Simulation</h2>
+          <div class="nav-list">
+            <button type="button" class="side-action-btn" onclick="openBatchModal()" id="btn-open-batch">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+              Batch Simulator
+            </button>
+          </div>
+        </div>
+
+        <div class="side-footer">
+          <div class="tagline-well">
+            Score in milliseconds.<br />Explain every decision.
+          </div>
+          <button type="button" class="side-action-btn" onclick="signOut()" id="btn-signout-side">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            Sign Out
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Workspace Column -->
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="context-pill" id="topbar-context-pill">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span id="topbar-context-label">Sentinel Operations • Tenant: default</span>
+          </div>
+          <span id="system-clock" class="clock-well">--:--:-- UTC</span>
+        </div>
+
+        <div class="topbar-right">
+          <!-- Verified Authenticated Identity Pill (Non-Spoofable) -->
+          <div class="profile-pill" style="cursor: default;">
+            <span class="avatar" id="role-avatar" aria-hidden="true">--</span>
+            <span>
+              <strong id="role-name-label">Guest</strong>
+              <small id="role-title-label">Signed Out</small>
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <main class="main-content">
+        <!-- Real-Time Transaction Stream Rail -->
+        <div class="live-stream-ticker" id="live-stream-ticker-bar">
+          <div class="ticker-badge" id="ws-status-badge" title="Live WebSocket feed connected">
+            <span class="stream-dot connected" id="ws-pulse-dot" aria-hidden="true"></span>
+            <span class="ticker-label">Live Feed</span>
+          </div>
+          <div class="ticker-feed-container" id="ticker-feed" aria-live="polite">
+            <span class="ticker-empty-state" id="ticker-empty-state">Listening for scored transactions…</span>
+          </div>
+          <div class="ticker-controls">
+            <button type="button" class="ticker-ctrl-btn" id="btn-ticker-flagged" onclick="toggleTickerFlaggedOnly()" title="Show only flagged/critical events">Flagged Only</button>
+            <button type="button" class="ticker-ctrl-btn" id="btn-ticker-pause" onclick="toggleTickerPause()" title="Pause or resume incoming live events">Pause</button>
+            <button type="button" class="ticker-ctrl-btn ticker-ctrl-sim" onclick="triggerSimulatedStream()" id="btn-stream-sim" title="Emit sample scored events to live feed">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+              <span>Simulate</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Semantic KPI Ribbon (Hidden for normal customer USER role) -->
+        <section class="metrics-ribbon" id="operator-metrics-ribbon" aria-label="System Metrics">
+          <div class="metric-card card-powder">
+            <div class="metric-top">
+              <div>
+                <div class="metric-title">Total Flagged Cases</div>
+                <div class="metric-value" id="stat-total-cases">200</div>
+              </div>
+              <div class="metric-icon purple">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              </div>
+            </div>
+            <div class="bar-track"><div class="bar-fill powder" id="bar-total-cases" style="width: 100%;"></div></div>
+          </div>
+
+          <div class="metric-card card-critical">
+            <div class="metric-top">
+              <div>
+                <div class="metric-title">Escalated (L2 Review)</div>
+                <div class="metric-value" id="stat-escalated-cases">--</div>
+              </div>
+              <div class="metric-icon red">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              </div>
+            </div>
+            <div class="bar-track"><div class="bar-fill critical" id="bar-escalated-cases" style="width: 0%;"></div></div>
+          </div>
+
+          <div class="metric-card card-peach">
+            <div class="metric-top">
+              <div>
+                <div class="metric-title">Under Review</div>
+                <div class="metric-value" id="stat-under-review">--</div>
+              </div>
+              <div class="metric-icon amber">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              </div>
+            </div>
+            <div class="bar-track"><div class="bar-fill peach" id="bar-under-review" style="width: 0%;"></div></div>
+          </div>
+
+          <div class="metric-card card-safe">
+            <div class="metric-top">
+              <div>
+                <div class="metric-title">Resolved / Closed</div>
+                <div class="metric-value" id="stat-resolved-cases">--</div>
+              </div>
+              <div class="metric-icon green">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+              </div>
+            </div>
+            <div class="bar-track"><div class="bar-fill safe" id="bar-resolved-cases" style="width: 0%;"></div></div>
+          </div>
+        </section>
+
+        <!-- TAB 0A: CUSTOMER SELF-SERVICE PORTAL (Normal USER Role) -->
+        <section class="tab-pane" id="pane-customer" role="tabpanel">
+          <div class="pane-grid">
+            <div class="panel glass">
+              <div class="panel-header">
+                <div>
+                  <span class="eyebrow">Cardholder Protection</span>
+                  <h2 class="panel-title">Report Unauthorized Activity</h2>
+                  <p class="panel-subtitle">Submit a dispute on your account (<span class="mono" id="cust-account-label">--</span>)</p>
+                </div>
+              </div>
+              <form id="customer-dispute-form" onsubmit="handleCustomerDisputeSubmit(event)" style="display: grid; gap: 14px;">
+                <div class="form-group">
+                  <label for="cust-counterparty">Merchant or Counterparty UPI</label>
+                  <input type="text" id="cust-counterparty" required placeholder="unknown_merchant@ybl" />
+                </div>
+                <div class="form-group">
+                  <label for="cust-amount">Disputed Amount (₹)</label>
+                  <input type="number" id="cust-amount" step="0.01" min="1" required placeholder="4500.00" />
+                </div>
+                <div class="form-group">
+                  <label for="cust-desc">Incident Description</label>
+                  <textarea id="cust-desc" required placeholder="Describe why this transaction was unauthorized..."></textarea>
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary" id="cust-dispute-btn">Submit Dispute Alert</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="panel glass">
+              <div class="panel-header">
+                <div>
+                  <span class="eyebrow">My Account Security</span>
+                  <h2 class="panel-title">My Flagged Alerts &amp; Disputes</h2>
+                  <p class="panel-subtitle">Only incidents linked to your verified account appear here</p>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="loadCustomerCases()">Refresh</button>
+              </div>
+              <div class="table-responsive">
+                <table class="cases-table" style="min-width: 480px;">
+                  <thead>
+                    <tr>
+                      <th>Case ID</th>
+                      <th>Counterparty</th>
+                      <th>Amount</th>
+                      <th>Status</th>
+                      <th>Outcome</th>
+                    </tr>
+                  </thead>
+                  <tbody id="customer-cases-body">
+                    <tr><td colspan="5" class="text-center py-4">Loading your account history...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 0B: ADMIN GOVERNANCE & MLOPS CONSOLE (ADMIN Role) -->
+        <section class="tab-pane" id="pane-admin" role="tabpanel">
+          <div class="admin-stack">
+            <div class="panel glass">
+              <div class="panel-header">
+                <div>
+                  <span class="eyebrow">Access Control</span>
+                  <h2 class="panel-title">Platform User Directory</h2>
+                  <p class="panel-subtitle">Role assignments and bound customer accounts</p>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="loadAdminPanel()">Refresh</button>
+              </div>
+              <div class="table-responsive">
+                <table class="cases-table admin-directory-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Email</th>
+                      <th>Role</th>
+                      <th>Bound Acct</th>
+                    </tr>
+                  </thead>
+                  <tbody id="admin-users-body">
+                    <tr><td colspan="4" class="text-center py-4">Loading directory...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel glass" style="display: grid; gap: 16px;">
+              <div class="panel-header" style="margin-bottom: 0; align-items: center;">
+                <div>
+                  <span class="eyebrow">Model Governance</span>
+                  <h2 class="panel-title">Model Lifecycle &amp; Feedback</h2>
+                  <p class="panel-subtitle">Update risk scoring using investigator-confirmed case outcomes</p>
+                </div>
+                <button type="button" class="btn btn-primary" id="btn-retrain-payment" onclick="triggerPaymentRetrain()">
+                  Retrain Risk Model
+                </button>
+              </div>
+              <div class="admin-mlops-grid">
+                <div class="drift-stat-card">
+                  <span class="drift-stat-label">Confirmed Reviews</span>
+                  <div class="drift-stat-value" id="admin-feedback-count">0</div>
+                  <span class="xai-subtitle">Fraud / legitimate outcomes</span>
+                </div>
+                <div class="drift-stat-card">
+                  <span class="drift-stat-label">Model Stability</span>
+                  <div class="drift-stat-value" id="admin-baseline-src" style="font-size: 1.05rem;">Healthy</div>
+                  <span class="xai-subtitle" id="admin-baseline-sub">Production baseline active</span>
+                </div>
+                <div class="drift-stat-card">
+                  <span class="drift-stat-label">Privacy &amp; Access</span>
+                  <div class="drift-stat-value" id="admin-security-posture" style="font-size: 1.05rem;">Protected</div>
+                  <span class="xai-subtitle" id="admin-security-sub">Customer PII masked · Role access enforced</span>
+                </div>
+              </div>
+              <div id="admin-retrain-result" class="xai-empty" style="text-align: left; display: none;"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 0C: COMPLIANCE & SAR WORKBENCH (COMPLIANCE_OFFICER & ADMIN) -->
+        <section class="tab-pane" id="pane-compliance" role="tabpanel">
+          <div class="panel glass">
+            <div class="panel-header">
+              <div>
+                <span class="eyebrow">BSA / FIU-IND Regulatory Desk</span>
+                <h2 class="panel-title">Escalated SAR / STR Filing Queue</h2>
+                <p class="panel-subtitle">Cases escalated for statutory Suspicious Activity / Transaction reporting</p>
+              </div>
+              <div style="display: flex; gap: 8px; align-items: center;">
+                <select id="compliance-jurisdiction-select" style="width: auto; min-width: 155px; padding: 6px 10px; font-size: 0.78rem;">
+                  <option value="IN_FIU_IND" selected>India FIU-IND (INR)</option>
+                  <option value="US_FINCEN">US FinCEN (USD)</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="loadComplianceQueue()">Refresh</button>
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="cases-table">
+                <thead>
+                  <tr>
+                    <th>Case ID</th>
+                    <th>Account Holder</th>
+                    <th>UPI / Counterparty</th>
+                    <th>Amount</th>
+                    <th>Risk</th>
+                    <th>Status</th>
+                    <th>Filing Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="compliance-table-body">
+                  <tr><td colspan="7" class="text-center py-4">Loading escalated queue...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 1: RISK SCORING SIMULATOR -->
+        <section class="tab-pane" id="pane-scoring" role="tabpanel">
+          <div class="pane-grid">
+            <!-- Left: Transaction Console -->
+            <div class="panel glass">
+              <div class="panel-header">
+                <div>
+                  <span class="eyebrow">Real-Time Inference Console</span>
+                  <h2 class="panel-title">Transaction Simulator</h2>
+                  <p class="panel-subtitle">Evaluate live fraud probability and inspect TreeSHAP forensic drivers</p>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="randomizeFeatures()">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+                  Randomize
+                </button>
+              </div>
+
+              <!-- Recessed Scoring Engine Mode Switch -->
+              <div class="tabs-well" style="margin-bottom: 14px;" role="group" aria-label="Scoring Engine Mode">
+                <button type="button" class="filter-pill active" id="mode-payment-btn" onclick="setScoringMode('payment', this)">Payment Telemetry (Velocity + Policy)</button>
+                <button type="button" class="filter-pill" id="mode-pca-btn" onclick="setScoringMode('pca', this)">Legacy PCA Lab (V1–V28)</button>
+              </div>
+
+              <!-- MODE A: REAL-WORLD PAYMENT TELEMETRY -->
+              <div id="scoring-mode-payment">
+                <div class="presets-section">
+                  <span class="presets-label">Scenarios</span>
+                  <div class="presets-grid">
+                    <button type="button" class="preset-btn" onclick="applyPaymentPreset('legit', this)">
+                      <span class="preset-dot green"></span>
+                      <span>Grocery (₹420)</span>
+                    </button>
+                    <button type="button" class="preset-btn" onclick="applyPaymentPreset('ato_night', this)">
+                      <span class="preset-dot red"></span>
+                      <span>New-Device Drain</span>
+                    </button>
+                    <button type="button" class="preset-btn" onclick="applyPaymentPreset('impossible_travel', this)">
+                      <span class="preset-dot red"></span>
+                      <span>Impossible Travel</span>
+                    </button>
+                    <button type="button" class="preset-btn" onclick="applyPaymentPreset('crypto_burst', this)">
+                      <span class="preset-dot amber"></span>
+                      <span>Crypto Wire Burst</span>
+                    </button>
+                  </div>
+                </div>
+
+                <form id="payment-score-form" onsubmit="handlePaymentScoreSubmit(event)">
+                  <div class="form-row">
+                    <div class="form-group">
+                      <label for="pay-txn-id">Transaction ID</label>
+                      <input type="text" id="pay-txn-id" required value="TXN-PAY-9001" />
+                    </div>
+                    <div class="form-group">
+                      <label for="pay-account">Sender Account #</label>
+                      <input type="text" id="pay-account" required value="051204618723" />
+                    </div>
+                    <div class="form-group">
+                      <label for="pay-counterparty">Counterparty / UPI</label>
+                      <input type="text" id="pay-counterparty" required value="freshmart@okicici" />
+                    </div>
+                  </div>
+
+                  <div class="form-row">
+                    <div class="form-group">
+                      <label for="pay-amount">Amount (₹)</label>
+                      <input type="number" id="pay-amount" step="0.01" required value="420.00" />
+                    </div>
+                    <div class="form-group">
+                      <label for="pay-rail">Payment Rail</label>
+                      <select id="pay-rail">
+                        <option value="UPI" selected>UPI</option>
+                        <option value="CARD">CARD</option>
+                        <option value="IMPS">IMPS</option>
+                        <option value="WIRE">WIRE</option>
+                      </select>
+                    </div>
+                    <div class="form-group">
+                      <label for="pay-mcc">Merchant Category</label>
+                      <select id="pay-mcc">
+                        <option value="grocery" selected>Grocery</option>
+                        <option value="retail">Retail</option>
+                        <option value="utilities">Utilities</option>
+                        <option value="travel">Travel</option>
+                        <option value="electronics">Electronics</option>
+                        <option value="gaming">Gaming</option>
+                        <option value="crypto_exchange">Crypto Exchange</option>
+                        <option value="wire_transfer">Wire Transfer</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="form-grid-2">
+                    <div class="form-group">
+                      <label for="pay-device">Device Fingerprint</label>
+                      <input type="text" id="pay-device" required value="DEV-PRIMARY-01" />
+                    </div>
+                    <div class="form-group">
+                      <label for="pay-ip">Origin IP Address</label>
+                      <input type="text" id="pay-ip" required value="103.21.58.14" />
+                    </div>
+                    <div class="form-group">
+                      <label for="pay-lat">Latitude</label>
+                      <input type="number" id="pay-lat" step="0.0001" required value="19.0760" />
+                    </div>
+                    <div class="form-group">
+                      <label for="pay-lon">Longitude</label>
+                      <input type="number" id="pay-lon" step="0.0001" required value="72.8777" />
+                    </div>
+                  </div>
+
+                  <div class="form-actions">
+                    <button type="submit" class="btn btn-primary" id="payment-submit-btn">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+                      Evaluate Payment Risk
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <!-- MODE B: LEGACY PCA LAB -->
+              <div id="scoring-mode-pca" style="display: none;">
+                <!-- Recessed Scenario Rocker Keys -->
+                <div class="presets-section">
+                  <span class="presets-label">Scenarios</span>
+                  <div class="presets-grid">
+                    <button type="button" class="preset-btn" data-preset="legit" onclick="applyPreset('legit', this)">
+                      <span class="preset-dot green"></span>
+                      <span>Normal (₹24.50)</span>
+                    </button>
+                    <button type="button" class="preset-btn" data-preset="fraud_heavy" onclick="applyPreset('fraud_heavy', this)">
+                      <span class="preset-dot red"></span>
+                      <span>Anomaly (₹550.00)</span>
+                    </button>
+                    <button type="button" class="preset-btn" data-preset="structuring" onclick="applyPreset('structuring', this)">
+                      <span class="preset-dot amber"></span>
+                      <span>Structuring (₹149.99)</span>
+                    </button>
+                  </div>
+                </div>
+
+                <form id="score-form" onsubmit="handleScoreSubmit(event)">
+                  <div class="form-row">
+                    <div class="form-group">
+                      <label for="txn-id">Transaction ID</label>
+                      <input type="text" id="txn-id" required value="TXN-SIM-7842" />
+                    </div>
+                    <div class="form-group">
+                      <label for="txn-amount">Amount (₹)</label>
+                      <input type="number" id="txn-amount" step="0.01" required value="149.99" />
+                    </div>
+                    <div class="form-group">
+                      <label for="txn-time">Time (Seconds)</label>
+                      <input type="number" id="txn-time" step="1" required value="43200" />
+                    </div>
+                  </div>
+
+                  <!-- Machined PCA Fader Bank -->
+                  <div class="feature-sliders-group">
+                    <div class="group-header">
+                      <span class="group-title">Latent PCA Fader Bank</span>
+                      <span class="group-caption">Range -10.0 to +10.0 (Center 0.0 detent)</span>
+                    </div>
+                    <div class="sliders-grid">
+                      <div class="slider-box">
+                        <div class="slider-label">
+                          <span>V14 (Primary Compromise)</span>
+                          <span class="slider-val" id="val-v14">-0.14</span>
+                        </div>
+                        <div class="fader-track-wrap">
+                          <input type="range" id="slider-v14" min="-10" max="10" step="0.1" value="-0.14" oninput="updateSlider('v14')" />
+                        </div>
+                      </div>
+                      <div class="slider-box">
+                        <div class="slider-label">
+                          <span>V12 (Device Signature)</span>
+                          <span class="slider-val" id="val-v12">1.07</span>
+                        </div>
+                        <div class="fader-track-wrap">
+                          <input type="range" id="slider-v12" min="-10" max="10" step="0.1" value="1.07" oninput="updateSlider('v12')" />
+                        </div>
+                      </div>
+                      <div class="slider-box">
+                        <div class="slider-label">
+                          <span>V10 (Auth Profile)</span>
+                          <span class="slider-val" id="val-v10">-0.17</span>
+                        </div>
+                        <div class="fader-track-wrap">
+                          <input type="range" id="slider-v10" min="-10" max="10" step="0.1" value="-0.17" oninput="updateSlider('v10')" />
+                        </div>
+                      </div>
+                      <div class="slider-box">
+                        <div class="slider-label">
+                          <span>V4 (Merchant Risk)</span>
+                          <span class="slider-val" id="val-v4">1.38</span>
+                        </div>
+                        <div class="fader-track-wrap">
+                          <input type="range" id="slider-v4" min="-10" max="10" step="0.1" value="1.38" oninput="updateSlider('v4')" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Expandable PCA Matrix -->
+                  <details class="pca-details">
+                    <summary>Inspect &amp; Override All 28 PCA Dimensions (V1–V28)</summary>
+                    <div class="pca-inputs-grid" id="pca-grid"></div>
+                  </details>
+
+                  <div class="form-actions">
+                    <button type="submit" class="btn btn-primary" id="score-submit-btn">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+                      Score PCA Transaction
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            <!-- Right: Precision Bezel Gauge, TreeSHAP Reason Well & MLOps -->
+            <div class="panel glass score-results-panel">
+              <div class="panel-header" style="margin-bottom: 4px;">
+                <div>
+                  <span class="eyebrow">Explainable AI Telemetry</span>
+                  <h2 class="panel-title">Inference &amp; Attribution</h2>
+                </div>
+                <span class="badge badge-purple" id="model-version-badge">xgboost-v1</span>
+              </div>
+
+              <!-- Skeuomorphic Bezel Risk Dial -->
+              <div class="gauge-bezel">
+                <div class="gauge-wrapper">
+                  <div class="gauge-dial-face">
+                    <svg class="gauge-svg" viewBox="0 0 200 200">
+                      <g class="gauge-ticks" id="gauge-ticks"></g>
+                      <circle class="gauge-bg" cx="100" cy="100" r="80"></circle>
+                      <circle class="gauge-progress" id="gauge-circle" cx="100" cy="100" r="80"></circle>
+                      <line class="gauge-threshold-pin" id="gauge-threshold-pin" x1="170" y1="100" x2="190" y2="100" style="display: none;"></line>
+                    </svg>
+                    <div class="gauge-text">
+                      <span class="gauge-value" id="gauge-score">0.0%</span>
+                      <span class="gauge-label">Risk Probability</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="decision-badge-container">
+                  <div class="decision-pill clean" id="decision-pill">
+                    <span class="decision-dot"></span>
+                    <span id="decision-text">CLEAN TRANSACTION</span>
+                  </div>
+                  <div class="latency-info" id="latency-info">Ready • Awaiting Transaction</div>
+                  <div class="policy-rules-row" id="policy-rules-row"></div>
+                  <div id="auto-case-banner" style="display: none; margin-top: 6px;"></div>
+                </div>
+
+                <div class="velocity-telemetry-grid" id="velocity-telemetry-grid" style="display: none;">
+                  <div class="vel-chip"><small>1h Txns</small><strong id="vel-txns-1h">1</strong></div>
+                  <div class="vel-chip"><small>24h Recip</small><strong id="vel-recip-24h">1</strong></div>
+                  <div class="vel-chip"><small>Geo Speed</small><strong id="vel-geo-kmh">0 km/h</strong></div>
+                  <div class="vel-chip"><small>Amt Ratio</small><strong id="vel-amt-ratio">1.0x</strong></div>
+                </div>
+              </div>
+
+              <!-- Bi-Directional TreeSHAP Reason Well -->
+              <div class="xai-section">
+                <div class="xai-header">
+                  <h3 class="xai-title">Forensic Feature Attribution (TreeSHAP)</h3>
+                  <span class="xai-subtitle">← Mitigates Risk | Increases Risk →</span>
+                </div>
+
+                <div class="xai-factors-list" id="xai-factors-list">
+                  <div class="xai-empty">
+                    Run a transaction score to inspect bi-directional TreeSHAP contributions.
+                  </div>
+                </div>
+              </div>
+
+              <!-- MLOps Drift & Shadow Telemetry -->
+              <div class="model-health-panel">
+                <div class="panel-header" style="margin-bottom: 0;">
+                  <div>
+                    <h3 class="xai-title">MLOps Drift &amp; Champion/Challenger</h3>
+                    <span class="xai-subtitle">Rolling Population Stability Index (PSI) &amp; shadow consensus</span>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="refreshDriftAndShadow()">Refresh</button>
+                </div>
+                <div class="drift-metrics-grid">
+                  <div class="drift-stat-card">
+                    <span class="drift-stat-label">Max PSI</span>
+                    <div class="drift-stat-value" id="drift-psi-val">0.000</div>
+                    <span class="badge badge-green" id="drift-status-badge">HEALTHY</span>
+                  </div>
+                  <div class="drift-stat-card">
+                    <span class="drift-stat-label">Agreement</span>
+                    <div class="drift-stat-value" id="shadow-agreement-val" style="color: var(--accent);">100.0%</div>
+                    <span class="xai-subtitle">Shadow consensus</span>
+                  </div>
+                  <div class="drift-stat-card">
+                    <span class="drift-stat-label">Score MAE</span>
+                    <div class="drift-stat-value" id="shadow-mae-val" style="color: var(--peach-text);">0.000</div>
+                    <span class="xai-subtitle">Mean delta</span>
+                  </div>
+                  <div class="drift-stat-card">
+                    <span class="drift-stat-label">Shadow Latency</span>
+                    <div class="drift-stat-value" id="shadow-latency-val" style="color: var(--success);">0.00 ms</div>
+                    <span class="xai-subtitle">Async worker</span>
+                  </div>
+                </div>
+                <div class="monitored-features-row" id="monitored-features-pills"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: INVESTIGATION COPILOT (HYBRID RAG) -->
+        <section class="tab-pane" id="pane-copilot" role="tabpanel">
+          <div class="copilot-layout">
+            <div class="panel glass chat-panel">
+              <div class="panel-header" style="margin-bottom: 0;">
+                <div class="copilot-identity">
+                  <div class="copilot-avatar">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a10 10 0 0 1 10 10c0 5.523-4.477 10-10 10S2 17.523 2 12 6.477 2 12 2m0 5v4m0 4h.01"/></svg>
+                  </div>
+                  <div>
+                    <span class="eyebrow">BM25 + ChromaDB RRF + Gemini</span>
+                    <h2 class="panel-title">Investigation Copilot</h2>
+                    <p class="panel-subtitle">Natural-language forensic search with grounded [Case: ID] citations</p>
+                  </div>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="clearChat()">Clear Chat</button>
+              </div>
+
+              <div class="quick-prompts">
+                <span class="prompts-label">Prompts</span>
+                <button type="button" class="prompt-chip" onclick="applyPrompt('Which accounts have risk scores above 80%?')">High-Risk Accounts (&gt;80%)</button>
+                <button type="button" class="prompt-chip" onclick="applyPrompt('What cases involve mule account networks?')">Mule Account Networks</button>
+                <button type="button" class="prompt-chip" onclick="applyPrompt('Find unauthorized ATM withdrawals flagged in Mumbai')">ATM Geolocation Anomalies</button>
+                <button type="button" class="prompt-chip" onclick="applyPrompt('Show cases with FIR under Section 420 IPC')">Section 420 IPC Cases</button>
+              </div>
+
+              <div class="chat-messages" id="chat-messages">
+                <div class="chat-msg assistant">
+                  <div class="msg-avatar">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                  </div>
+                  <div class="msg-bubble">
+                    <p>Ready, Investigator. Queries run through <strong>Hybrid RAG</strong> (exact financial token BM25 + semantic ChromaDB fused via Reciprocal Rank Fusion) with grounded citations.</p>
+                  </div>
+                </div>
+              </div>
+
+              <form class="chat-input-bar" onsubmit="handleAskSubmit(event)">
+                <input type="text" id="chat-input" placeholder="Ask about flagged cases, UPI IDs, mule networks, or FIR notes..." required autocomplete="off" />
+                <div class="chat-actions">
+                  <div class="top-k-select">
+                    <label for="top-k-input">Top</label>
+                    <select id="top-k-input">
+                      <option value="3">3</option>
+                      <option value="5" selected>5</option>
+                      <option value="10">10</option>
+                    </select>
+                  </div>
+                  <button type="submit" class="btn btn-primary" id="ask-btn">
+                    <span>Ask Copilot</span>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: CASE EXPLORER -->
+        <section class="tab-pane" id="pane-cases" role="tabpanel">
+          <div class="panel glass">
+            <div class="panel-header">
+              <div>
+                <span class="eyebrow">Multi-Tenant Repository</span>
+                <h2 class="panel-title">Flagged Case Explorer</h2>
+                <p class="panel-subtitle">Search, adjudicate, inspect mule networks, and compile FinCEN SAR reports</p>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="loadCases(); loadStats();">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+                Refresh
+              </button>
+            </div>
+
+            <div class="filter-toolbar">
+              <div class="search-box">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" id="case-search-input" placeholder="Search by Case ID, Account, UPI ID, or Name..." oninput="debounceCaseSearch()" />
+              </div>
+
+              <div class="tabs-well filter-pills">
+                <button type="button" class="filter-pill active" onclick="setCaseStatusFilter('all', this)">All</button>
+                <button type="button" class="filter-pill" onclick="setCaseStatusFilter('escalated', this)">Escalated</button>
+                <button type="button" class="filter-pill" onclick="setCaseStatusFilter('open', this)">Open</button>
+                <button type="button" class="filter-pill" onclick="setCaseStatusFilter('under_review', this)">Under Review</button>
+                <button type="button" class="filter-pill" onclick="setCaseStatusFilter('resolved', this)">Resolved</button>
+              </div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="cases-table">
+                <thead>
+                  <tr>
+                    <th>Case ID</th>
+                    <th>Account Holder</th>
+                    <th>UPI ID</th>
+                    <th>Amount</th>
+                    <th>Risk Score</th>
+                    <th>Status</th>
+                    <th>Timestamp</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="cases-table-body">
+                  <tr>
+                    <td colspan="8" class="text-center py-4">Loading cases...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="pagination-bar">
+              <span class="page-info" id="page-info">Showing 1-15 of 200 cases</span>
+              <div class="page-buttons">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-prev-page" onclick="changePage(-1)" disabled>Previous</button>
+                <span class="current-page-num" id="current-page-num">1</span>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-next-page" onclick="changePage(1)">Next</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- 2-Column Case Details & Audit Timeline Modal -->
   <div class="modal-overlay" id="case-modal" onclick="closeModal(event)">
     <div class="modal-card" onclick="event.stopPropagation()">
       <div class="modal-header">
@@ -470,166 +874,160 @@
           <div class="modal-badge-row">
             <span class="badge badge-purple" id="modal-case-id">CASE-XXXX</span>
             <span class="badge" id="modal-status-badge">OPEN</span>
+            <span class="badge" id="modal-disposition-badge">PENDING</span>
             <span class="badge" id="modal-risk-badge">RISK: 0.95</span>
           </div>
           <h2 class="modal-title" id="modal-holder-name">Account Holder Name</h2>
         </div>
-        <button class="modal-close-btn" onclick="closeCaseModal()">&times;</button>
+        <button type="button" class="modal-close-btn" onclick="closeCaseModal()" aria-label="Close case modal">&times;</button>
       </div>
 
       <div class="modal-body">
-        <!-- Account details grid -->
-        <div class="meta-grid">
-          <div class="meta-item">
-            <span class="meta-label">Account Number</span>
-            <span class="meta-val mono" id="modal-account-num">--</span>
-          </div>
-          <div class="meta-item">
-            <span class="meta-label">UPI ID</span>
-            <span class="meta-val mono" id="modal-upi-id">--</span>
-          </div>
-          <div class="meta-item">
-            <span class="meta-label">Transaction Amount</span>
-            <span class="meta-val text-bold" id="modal-amount">₹0.00</span>
-          </div>
-          <div class="meta-item">
-            <span class="meta-label">Assigned Investigator</span>
-            <span class="meta-val" id="modal-assigned">INV-101</span>
-          </div>
-          <div class="meta-item">
-            <span class="meta-label">Phone & Email</span>
-            <span class="meta-val" id="modal-contact">--</span>
-          </div>
-          <div class="meta-item">
-            <span class="meta-label">Address</span>
-            <span class="meta-val" id="modal-address">--</span>
-          </div>
-        </div>
+        <div class="detail-grid">
+          <!-- Left Column: Narrative, Workflow & Mule Links -->
+          <div class="dossier-main">
+            <div class="narrative-box">
+              <h4 class="narrative-title">Customer Incident Report / Alert</h4>
+              <p class="narrative-text" id="modal-complaint">--</p>
+            </div>
 
-        <!-- Complaint Text -->
-        <div class="narrative-box">
-          <h4 class="narrative-title">Customer Incident Report / Alert</h4>
-          <p class="narrative-text" id="modal-complaint">--</p>
-        </div>
+            <div class="narrative-box notes">
+              <h4 class="narrative-title">Investigator Forensic Notes</h4>
+              <p class="narrative-text" id="modal-notes">--</p>
+            </div>
 
-        <!-- Investigator Notes -->
-        <div class="narrative-box notes">
-          <h4 class="narrative-title">Investigator Forensic Notes</h4>
-          <p class="narrative-text" id="modal-notes">--</p>
-        </div>
+            <div class="workflow-actions-box">
+              <div class="workflow-actions-header">
+                <h4 class="narrative-title">Case Workflow Actions</h4>
+                <span class="workflow-status-label">Current: <strong id="modal-current-status">OPEN</strong></span>
+              </div>
+              <div class="workflow-btn-group">
+                <button type="button" class="btn btn-sm btn-outline-warning" id="btn-status-review" onclick="updateCurrentCaseStatus('under_review')">Mark Under Review</button>
+                <button type="button" class="btn btn-sm btn-outline-danger" id="btn-status-escalate" onclick="updateCurrentCaseStatus('escalated')">Escalate to L2</button>
+                <button type="button" class="btn btn-sm btn-outline-success" id="btn-status-resolve" onclick="updateCurrentCaseStatus('resolved')">Mark Resolved</button>
+              </div>
+              <div class="workflow-btn-group" style="padding-top: 6px; border-top: 1px solid var(--border-subtle);">
+                <button type="button" class="btn btn-sm btn-outline-danger" onclick="submitDisposition('confirmed_fraud')">✓ Confirm Fraud (Feedback)</button>
+                <button type="button" class="btn btn-sm btn-outline-success" onclick="submitDisposition('false_positive')">✕ Mark False Positive (Feedback)</button>
+              </div>
+            </div>
 
-        <!-- Case Actions & Status Transition -->
-        <div class="workflow-actions-box">
-          <div class="workflow-actions-header">
-            <h4 class="narrative-title" style="margin-bottom: 0;">Case Workflow Actions</h4>
-            <span class="workflow-status-label">Current: <strong id="modal-current-status">OPEN</strong></span>
-          </div>
-          <div class="workflow-btn-group">
-            <button class="btn btn-sm btn-outline-warning" id="btn-status-review" onclick="updateCurrentCaseStatus('under_review')">Mark Under Review</button>
-            <button class="btn btn-sm btn-outline-danger" id="btn-status-escalate" onclick="updateCurrentCaseStatus('escalated')">Escalate to L2</button>
-            <button class="btn btn-sm btn-outline-success" id="btn-status-resolve" onclick="updateCurrentCaseStatus('resolved')">Mark Resolved</button>
-          </div>
-        </div>
+            <div class="add-note-box">
+              <label for="new-note-input" class="narrative-title">Append Forensic Note</label>
+              <div class="note-input-row">
+                <input type="text" id="new-note-input" class="note-text-input" placeholder="Enter findings, callback outcome, or FIR reference..." maxlength="1000" />
+                <button type="button" class="btn btn-primary btn-sm" id="save-note-btn" onclick="submitCaseNote()">Save Note</button>
+              </div>
+            </div>
 
-        <!-- Add Investigator Note -->
-        <div class="add-note-box">
-          <label for="new-note-input" class="narrative-title" style="display:block; margin-bottom: 6px;">Append Forensic Note</label>
-          <div class="note-input-row">
-            <input type="text" id="new-note-input" class="note-text-input" placeholder="Enter findings, customer callback status, police report #..." maxlength="1000" />
-            <button class="btn btn-primary btn-sm" id="save-note-btn" onclick="submitCaseNote()">Save Note</button>
+            <div class="linked-network-box">
+              <div class="workflow-actions-header">
+                <h4 class="narrative-title">Linked Entities (Network Topology)</h4>
+                <button type="button" class="btn btn-sm btn-outline-primary" onclick="openNetworkGraphModal(state.activeCaseModalId)">
+                  Inspect Mule Network Graph
+                </button>
+              </div>
+              <div class="linked-tags" id="modal-linked-accounts">
+                <span class="linked-tag">No linked accounts</span>
+              </div>
+            </div>
           </div>
-        </div>
 
-        <!-- Linked Mule Network -->
-        <div class="linked-network-box">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-            <h4 class="narrative-title" style="margin: 0;">Linked Entities (Network Topology)</h4>
-            <button class="btn btn-sm btn-outline-primary" onclick="openNetworkGraphModal(state.activeCaseModalId)" style="font-size: 0.75rem; padding: 4px 10px;">
-              Inspect Mule Network Graph
-            </button>
-          </div>
-          <div class="linked-tags" id="modal-linked-accounts">
-            <span class="linked-tag">No linked accounts</span>
+          <!-- Right Column: Metadata Definition List + Immutable Audit Timeline -->
+          <div class="dossier-side">
+            <div class="dossier-card">
+              <h4 class="narrative-title">Entity Profile</h4>
+              <dl class="meta-dl">
+                <dt>Account #</dt>
+                <dd class="mono" id="modal-account-num">--</dd>
+                <dt>UPI Handle</dt>
+                <dd class="mono" id="modal-upi-id">--</dd>
+                <dt>Amount</dt>
+                <dd id="modal-amount">₹0.00</dd>
+                <dt>Assigned</dt>
+                <dd id="modal-assigned">INV-101</dd>
+                <dt>Contact</dt>
+                <dd id="modal-contact">--</dd>
+                <dt>Address</dt>
+                <dd id="modal-address">--</dd>
+              </dl>
+            </div>
+
+            <div class="dossier-card">
+              <h4 class="narrative-title">Immutable Audit Trail</h4>
+              <ul class="timeline" id="modal-audit-timeline">
+                <li>No audit events recorded.</li>
+              </ul>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="modal-footer" style="flex-wrap: wrap; gap: 8px;">
-        <button class="btn btn-outline-danger btn-sm" id="btn-export-sar-xml" onclick="exportFinCENSar(state.activeCaseModalId, 'xml')" title="Download standardized FinCEN XML regulatory report">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
-          FinCEN SAR (XML)
+      <div class="modal-footer">
+        <select id="sar-jurisdiction-select" aria-label="SAR Jurisdiction" style="width: auto; min-width: 140px; padding: 6px 10px; font-size: 0.78rem;">
+          <option value="IN_FIU_IND" selected>India FIU-IND (INR)</option>
+          <option value="US_FINCEN">US FinCEN (USD)</option>
+        </select>
+        <button type="button" class="btn btn-outline-danger btn-sm" id="btn-export-sar-xml" onclick="exportFinCENSar(state.activeCaseModalId, 'xml')">
+          Regulatory SAR/STR (XML)
         </button>
-        <button class="btn btn-outline-secondary btn-sm" id="btn-export-sar-json" onclick="exportFinCENSar(state.activeCaseModalId, 'json')" title="Download SAR Audit Dossier in JSON">
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-export-sar-json" onclick="exportFinCENSar(state.activeCaseModalId, 'json')">
           SAR Dossier (JSON)
         </button>
-        <button class="btn btn-outline-primary btn-sm" id="btn-export-case" onclick="exportCurrentCase()">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <button type="button" class="btn btn-outline-primary btn-sm" id="btn-export-case" onclick="exportCurrentCase()">
           Case Export
         </button>
-        <button class="btn btn-secondary btn-sm" onclick="askAboutCurrentCase()">Ask Copilot</button>
-        <button class="btn btn-primary btn-sm" onclick="closeCaseModal()">Close</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="askAboutCurrentCase()">Ask Copilot</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="closeCaseModal()">Close</button>
       </div>
     </div>
   </div>
 
   <!-- BATCH SCORING SIMULATOR MODAL -->
-  <div class="modal-backdrop" id="batch-modal" role="dialog" aria-modal="true" aria-labelledby="batch-modal-title" style="display: none;">
-    <div class="modal-card glass" style="max-width: 860px; width: 95%;">
+  <div class="modal-backdrop" id="batch-modal" role="dialog" aria-modal="true" aria-labelledby="batch-modal-title" style="display: none;" onclick="if(event.target.id==='batch-modal') closeBatchModal()">
+    <div class="modal-card" style="max-width: 860px;">
       <div class="modal-header">
         <div>
-          <h3 class="modal-title" id="batch-modal-title" style="display: flex; align-items: center; gap: 8px;">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--accent-primary);"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-            High-Throughput Batch Scoring Simulator
-          </h3>
-          <span class="text-muted" style="font-size: 0.8rem;">Evaluate parallel vector inference via <code>POST /score/batch</code></span>
+          <span class="eyebrow">Vectorized Inference</span>
+          <h3 class="modal-title" id="batch-modal-title">High-Throughput Batch Scoring Simulator</h3>
+          <span class="panel-subtitle">Evaluate parallel XGBoost + TreeSHAP inference via <code>POST /score/batch</code></span>
         </div>
-        <button class="modal-close" onclick="closeBatchModal()" aria-label="Close batch modal">&times;</button>
+        <button type="button" class="modal-close" onclick="closeBatchModal()" aria-label="Close batch modal">&times;</button>
       </div>
 
       <div class="modal-body">
-        <div style="display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 1.25rem;">
-          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-            <span style="font-size: 0.85rem; font-weight: 500; color: var(--text-secondary);">Batch Size Presets:</span>
-            <button class="preset-chip" onclick="runBatchScoreDemo(5)">5 Txns</button>
-            <button class="preset-chip" onclick="runBatchScoreDemo(20)">20 Txns</button>
-            <button class="preset-chip" onclick="runBatchScoreDemo(50)">50 Txns</button>
+        <div class="presets-section" style="margin-bottom: 0;">
+          <span class="presets-label">Batch Size</span>
+          <div class="presets-grid">
+            <button type="button" class="preset-chip" onclick="runBatchScoreDemo(5)">5 Txns</button>
+            <button type="button" class="preset-chip" onclick="runBatchScoreDemo(20)">20 Txns</button>
+            <button type="button" class="preset-chip" onclick="runBatchScoreDemo(50)">50 Txns</button>
           </div>
-          <button class="btn btn-primary btn-sm" id="btn-run-batch" onclick="runBatchScoreDemo(20)" style="display: flex; align-items: center; gap: 6px;">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-run-batch" onclick="runBatchScoreDemo(20)">
             Run Synthetic Batch
           </button>
         </div>
 
-        <!-- Batch Metrics Summary Cards -->
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.85rem; margin-bottom: 1.25rem;">
-          <div class="metric-card" style="padding: 12px 16px;">
-            <div>
-              <div class="metric-value" id="batch-stat-total" style="font-size: 1.35rem;">0</div>
-              <div class="metric-title">Transactions Scored</div>
-            </div>
+        <div class="metrics-ribbon" style="margin: 0;">
+          <div class="metric-card card-powder" style="padding: 12px 14px;">
+            <div class="metric-title">Processed</div>
+            <div class="metric-value" id="batch-stat-total" style="font-size: 1.35rem;">0</div>
           </div>
-          <div class="metric-card" style="padding: 12px 16px;">
-            <div>
-              <div class="metric-value" id="batch-stat-flagged" style="font-size: 1.35rem; color: var(--accent-red);">0</div>
-              <div class="metric-title">High Risk Flagged</div>
-            </div>
+          <div class="metric-card card-critical" style="padding: 12px 14px;">
+            <div class="metric-title">Flagged</div>
+            <div class="metric-value" id="batch-stat-flagged" style="font-size: 1.35rem;">0</div>
           </div>
-          <div class="metric-card" style="padding: 12px 16px;">
-            <div>
-              <div class="metric-value" id="batch-stat-latency" style="font-size: 1.35rem; color: var(--accent-cyan);">-- ms</div>
-              <div class="metric-title">Batch Latency</div>
-            </div>
+          <div class="metric-card" style="padding: 12px 14px;">
+            <div class="metric-title">Latency</div>
+            <div class="metric-value" id="batch-stat-latency" style="font-size: 1.35rem; color: var(--accent);">-- ms</div>
           </div>
-          <div class="metric-card" style="padding: 12px 16px;">
-            <div>
-              <div class="metric-value" id="batch-stat-avg-score" style="font-size: 1.35rem; color: var(--accent-amber);">--</div>
-              <div class="metric-title">Mean Risk Score</div>
-            </div>
+          <div class="metric-card card-peach" style="padding: 12px 14px;">
+            <div class="metric-title">Mean Score</div>
+            <div class="metric-value" id="batch-stat-avg-score" style="font-size: 1.35rem; color: var(--peach-text);">--</div>
           </div>
         </div>
 
-        <!-- Batch Results Table -->
-        <div class="table-container" style="max-height: 280px; overflow-y: auto;">
+        <div class="table-container" style="max-height: 290px; overflow-y: auto;">
           <table class="cases-table" id="batch-results-table">
             <thead>
               <tr>
@@ -643,8 +1041,8 @@
             </thead>
             <tbody id="batch-results-body">
               <tr>
-                <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2.5rem 1rem;">
-                  Select a preset above and click "Run Synthetic Batch" to simulate vectorized inference.
+                <td colspan="6" class="text-center py-4 text-muted">
+                  Select a batch preset above and click "Run Synthetic Batch" to simulate vectorized inference.
                 </td>
               </tr>
             </tbody>
@@ -653,28 +1051,27 @@
       </div>
 
       <div class="modal-footer">
-        <button class="btn btn-secondary" onclick="closeBatchModal()">Close</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeBatchModal()">Close</button>
       </div>
     </div>
   </div>
 
-  <!-- MULE RING NETWORK GRAPH MODAL -->
-  <div class="modal-backdrop" id="network-modal" role="dialog" aria-modal="true" style="display: none;">
-    <div class="modal-card glass" style="max-width: 960px; width: 95%;">
+  <!-- FORENSIC PINBOARD NETWORK GRAPH MODAL -->
+  <div class="modal-backdrop" id="network-modal" role="dialog" aria-modal="true" style="display: none;" onclick="if(event.target.id==='network-modal') closeNetworkModal()">
+    <div class="modal-card" style="max-width: 960px;">
       <div class="modal-header">
         <div>
-          <h3 class="modal-title" style="display: flex; align-items: center; gap: 8px;">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--accent-violet);"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-            Mule Ring Network &amp; Entity Resolution Graph
-          </h3>
-          <span class="text-muted" style="font-size: 0.8rem;" id="network-case-subtitle">Ego-network subgraph analysis</span>
+          <span class="eyebrow">Entity Resolution (NetworkX)</span>
+          <h3 class="modal-title">Mule Ring Network &amp; Entity Graph</h3>
+          <span class="panel-subtitle" id="network-case-subtitle">Ego-network subgraph analysis</span>
         </div>
-        <button class="modal-close" onclick="closeNetworkModal()">&times;</button>
+        <button type="button" class="modal-close" onclick="closeNetworkModal()" aria-label="Close network modal">&times;</button>
       </div>
       <div class="modal-body">
-        <div id="network-alerts-banner" style="display: none; padding: 10px 14px; border-radius: var(--radius-sm); margin-bottom: 1rem; background: var(--accent-red-subtle); border: 1px solid #fecaca; color: #991b1b; font-size: 0.82rem;"></div>
+        <div id="network-alerts-banner" style="display: none; padding: 10px 14px; border-radius: 12px; background: var(--critical-soft); border: 1px solid var(--critical-border); border-left: 4px solid var(--critical); color: #8f1d24; font-size: 0.82rem;"></div>
         <div class="graph-canvas-container">
-          <canvas id="network-canvas" width="900" height="420"></canvas>
+          <canvas id="network-canvas" width="900" height="430"></canvas>
+          <div class="graph-tooltip" id="network-tooltip"></div>
           <div class="graph-legend">
             <span class="legend-item"><span class="legend-dot case-dot"></span> Case</span>
             <span class="legend-item"><span class="legend-dot acc-dot"></span> Account</span>
@@ -683,10 +1080,10 @@
             <span class="legend-item"><span class="legend-dot ip-dot"></span> IP</span>
           </div>
         </div>
-        <div class="network-metrics-row" id="network-metrics-row" style="margin-top: 1rem; display: flex; gap: 15px; flex-wrap: wrap;"></div>
+        <div class="network-metrics-row" id="network-metrics-row" style="display: flex; gap: 10px; flex-wrap: wrap;"></div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-secondary" onclick="closeNetworkModal()">Close</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeNetworkModal()">Close</button>
       </div>
     </div>
   </div>
@@ -694,6 +1091,6 @@
   <!-- Toast Notification Container -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=20261229a"></script>
 </body>
 </html>

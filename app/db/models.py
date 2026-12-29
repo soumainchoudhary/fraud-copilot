@@ -44,6 +44,7 @@ class CaseEntity(Base):
     amount = Column(Float, nullable=False, default=0.0)
     timestamp = Column(String(64), nullable=False, default="")
     status = Column(String(32), nullable=False, default="open", index=True)
+    disposition = Column(String(32), nullable=False, default="pending", index=True)
     assigned_to = Column(String(64), nullable=False, default="")
 
     # Investigation & Narrative
@@ -57,6 +58,7 @@ class CaseEntity(Base):
     _ip_addresses = Column("ip_addresses", Text, nullable=False, default="[]")
     _tags = Column("tags", Text, nullable=False, default="[]")
     _audit_trail = Column("audit_trail", Text, nullable=False, default="[]")
+    _features_snapshot = Column("features_snapshot", Text, nullable=False, default="{}")
 
     # Soft-delete & Compliance
     is_deleted = Column(Boolean, nullable=False, default=False, index=True)
@@ -134,6 +136,18 @@ class CaseEntity(Base):
     def audit_trail(self, val: list[dict[str, Any]]) -> None:
         self._audit_trail = json.dumps(val or [])
 
+    @property
+    def features_snapshot(self) -> dict[str, Any]:
+        try:
+            data = json.loads(self._features_snapshot or "{}")
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    @features_snapshot.setter
+    def features_snapshot(self, val: dict[str, Any]) -> None:
+        self._features_snapshot = json.dumps(val or {})
+
     def append_audit_event(self, action: str, actor: str, role: str, details: dict[str, Any] | None = None) -> None:
         """Append an immutable audit entry."""
         trail = self.audit_trail
@@ -164,6 +178,7 @@ class CaseEntity(Base):
             "complaint_text": self.complaint_text,
             "investigator_notes": self.investigator_notes,
             "status": self.status,
+            "disposition": self.disposition or "pending",
             "linked_accounts": self.linked_accounts,
             "assigned_to": self.assigned_to,
             "created_at": self.created_at,
@@ -176,3 +191,52 @@ class CaseEntity(Base):
             "is_deleted": self.is_deleted,
             "updated_at": self.updated_at,
         }
+
+
+class CaseAuditEventEntity(Base):
+    """Append-only compliance audit event ledger for case lifecycle actions."""
+
+    __tablename__ = "case_audit_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    tenant_id = Column(String(64), nullable=False, default="default", index=True)
+    case_id = Column(String(64), nullable=False, index=True)
+    timestamp = Column(String(64), nullable=False, default=lambda: datetime.now(timezone.utc).isoformat())
+    action = Column(String(64), nullable=False)
+    actor = Column(String(64), nullable=False)
+    role = Column(String(64), nullable=False)
+    details_json = Column(Text, nullable=False, default="{}")
+
+
+class AnalystFeedbackEntity(Base):
+    """Active-learning label store capturing investigator fraud vs false-positive adjudications."""
+
+    __tablename__ = "analyst_feedback"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    tenant_id = Column(String(64), nullable=False, default="default", index=True)
+    case_id = Column(String(64), nullable=False, index=True)
+    transaction_id = Column(String(64), nullable=False, index=True)
+    disposition = Column(String(32), nullable=False)
+    label = Column(Integer, nullable=False)  # 1 = confirmed_fraud, 0 = false_positive
+    features_json = Column(Text, nullable=False, default="{}")
+    actor = Column(String(64), nullable=False, default="analyst")
+    created_at = Column(String(64), nullable=False, default=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class UserAccountEntity(Base):
+    """Platform user account storing hashed credentials, RBAC role, and linked customer account."""
+
+    __tablename__ = "user_accounts"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(64), nullable=False, unique=True, index=True)
+    email = Column(String(128), nullable=False, unique=True, index=True)
+    display_name = Column(String(128), nullable=False)
+    role = Column(String(32), nullable=False, index=True)
+    role_title = Column(String(128), nullable=False)
+    tenant_id = Column(String(64), nullable=False, default="default")
+    account_number = Column(String(64), nullable=True)  # Bound account for normal USER role
+    password_hash = Column(String(256), nullable=False)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(String(64), nullable=False, default=lambda: datetime.now(timezone.utc).isoformat())

@@ -34,6 +34,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Train payment XGBoost model
+        run: |
+          python -m app.scoring.payment_train
+
       - name: Run tests
         env:
           GEMINI_API_KEY: "test-key-not-real"
@@ -43,8 +47,9 @@ jobs:
       - name: Check module imports
         run: |
           python -c "from app.config import get_settings; print('Config OK')"
-          python -c "from app.models.schemas import ScoreRequest, BatchScoreRequest, AskRequest, CaseItem, RiskFactor; print('Schemas OK')"
-          python -c "from app.routers import health, score, ask, cases, metrics; print('Routers OK')"
+          python -c "from app.models.schemas import ScoreRequest, BatchScoreRequest, PaymentScoreRequest, AskRequest, CaseItem, RiskFactor; print('Schemas OK')"
+          python -c "from app.routers import health, score, ask, cases, metrics, auth, admin, customer, stream; print('Routers OK')"
+          python -c "from app.scoring import payment_predict, policy, velocity, drift, shadow; print('Scoring OK')"
           python -c "from app.metrics import metrics; print('Metrics OK')"
-          python -c "from app.security import auth, headers, rate_limiter, sanitizer; print('Security OK')"
+          python -c "from app.security import auth, headers, rate_limiter, sanitizer, rbac, pii_masker; print('Security OK')"
 

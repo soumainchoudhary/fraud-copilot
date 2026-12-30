@@ -241,6 +241,7 @@ class CaseRepository:
                 details={"transaction_id": transaction_id, "risk_score": round(risk_score, 4)},
             )
             session.add(entity)
+            session.flush()  # Ensure parent cases row exists before FK child audit insert
             self._record_audit_ledger(
                 session,
                 tenant_id=tenant_id,

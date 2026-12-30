@@ -49,7 +49,7 @@ async def payment_ingestion_worker() -> None:
         while True:
             req = await queue.get()
             try:
-                res = score_payment_transaction(req)
+                res = await asyncio.to_thread(score_payment_transaction, req)
                 metrics.inc_scored(flagged=res.flagged)
                 if stream_manager.active_connections:
                     await stream_manager.broadcast({

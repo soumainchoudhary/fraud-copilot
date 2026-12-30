@@ -12,6 +12,7 @@ from typing import Any, Optional
 import structlog
 
 from app.rag.retriever import retrieve as dense_retrieve
+from app.security.pii_masker import mask_pii
 
 logger = structlog.get_logger(__name__)
 
@@ -216,15 +217,26 @@ def hybrid_retrieve(
     collection: Any = None,
     bm25_index: Optional[BM25Index] = None,
     k_rrf: int = 60,
+    tenant_id: Optional[str] = None,
 ) -> list[dict[str, Any]]:
-    """Execute hybrid dense + sparse retrieval with Reciprocal Rank Fusion."""
-    # 1. Sparse BM25 Search
+    """Execute tenant-scoped hybrid dense + sparse retrieval with Reciprocal Rank Fusion."""
+    # 1. Sparse BM25 Search (filtered by tenant when supplied)
     bm25 = bm25_index or get_bm25_index()
-    sparse_results = bm25.search(query, top_k=top_k * 2)
+    sparse_raw = bm25.search(query, top_k=top_k * 2)
+    sparse_results = (
+        [r for r in sparse_raw if str(r.get("metadata", {}).get("tenant_id", "default")) == tenant_id]
+        if tenant_id
+        else sparse_raw
+    )
 
-    # 2. Dense Vector ChromaDB Search
+    # 2. Dense Vector ChromaDB Search (pushed down tenant filter & scoped cache key)
     try:
-        dense_results = dense_retrieve(query, top_k=top_k * 2, collection=collection)
+        dense_results = dense_retrieve(
+            query,
+            top_k=top_k * 2,
+            collection=collection,
+            tenant_id=tenant_id,
+        )
     except Exception as e:
         logger.warning("dense_retrieval_failed_fallback_to_sparse", error=str(e))
         dense_results = []
@@ -241,7 +253,7 @@ def hybrid_retrieve(
 
     logger.info(
         "hybrid_retrieval_completed",
-        query=query[:60],
+        query=mask_pii(query[:60]),
         dense_hits=len(dense_results),
         sparse_hits=len(sparse_results),
         fused_returned=len(fused),

@@ -95,7 +95,7 @@ class TestAskEndpoint:
 
         response = client.post("/ask", json={"query": "test", "top_k": 3})
         assert response.status_code == 200
-        mock_retrieve.assert_called_once_with(query="test", top_k=3)
+        mock_retrieve.assert_called_once_with(query="test", top_k=3, tenant_id="default")
 
     def test_ask_top_k_validation(self, client: TestClient):
         # top_k must be >= 1 and <= 20

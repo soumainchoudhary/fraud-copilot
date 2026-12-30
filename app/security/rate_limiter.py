@@ -97,9 +97,12 @@ class SlidingWindowRateLimiter:
 class RateLimitMiddleware(BaseHTTPMiddleware):
     """FastAPI Middleware enforcing client rate limits."""
 
-    def __init__(self, app, window_seconds: int = 60):
+    def __init__(self, app, window_seconds: int = 60, cleanup_every: int = 250):
         super().__init__(app)
         self.limiter = SlidingWindowRateLimiter(window_seconds=window_seconds)
+        self._cleanup_every = max(1, cleanup_every)
+        self._request_counter = 0
+        self._counter_lock = threading.Lock()
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         # Exempt static assets, health check, websockets, and prometheus metrics from rate limits
@@ -132,6 +135,12 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             key = f"general:{client_ip}"
 
         allowed, remaining = self.limiter.is_allowed(key, limit)
+        # Periodically prune expired keys to keep in-memory fallback bounded
+        with self._counter_lock:
+            self._request_counter += 1
+            should_cleanup = (self._request_counter % self._cleanup_every) == 0
+        if should_cleanup:
+            self.limiter.cleanup()
         if not allowed:
             logger.warning("rate_limit_exceeded", client_ip=client_ip, path=path, limit=limit)
             try:

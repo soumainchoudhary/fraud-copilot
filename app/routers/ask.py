@@ -93,8 +93,8 @@ def ask(
         role=current_role,
     )
 
-    # 1. Retrieve top-k cases and filter by tenant boundary
-    retrieved_raw = retrieve(query=ask_req.query, top_k=ask_req.top_k)
+    # 1. Retrieve top-k cases scoped to tenant boundary (pushed down to ChromaDB & cache key)
+    retrieved_raw = retrieve(query=ask_req.query, top_k=ask_req.top_k, tenant_id=effective_tenant)
     retrieved = [
         r for r in retrieved_raw
         if str(r.get("metadata", {}).get("tenant_id", "default")) == effective_tenant

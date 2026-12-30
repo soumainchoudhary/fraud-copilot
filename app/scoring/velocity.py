@@ -9,7 +9,7 @@ import math
 import os
 import threading
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, defaultdict, deque
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -96,12 +96,16 @@ def _parse_epoch(ts_str: Optional[str]) -> float:
         return now
 
 
+_MAX_TRACKED_ACCOUNTS = 50_000
+
+
 class VelocityEngine:
     """Computes stateful velocity, entity novelty, and geo-travel features per account."""
 
-    def __init__(self, redis_url: Optional[str] = None):
+    def __init__(self, redis_url: Optional[str] = None, max_accounts: int = _MAX_TRACKED_ACCOUNTS):
         self._lock = threading.Lock()
-        self._events: dict[str, deque[dict[str, Any]]] = defaultdict(lambda: deque(maxlen=500))
+        self._max_accounts = max(1, max_accounts)
+        self._events: OrderedDict[str, deque[dict[str, Any]]] = OrderedDict()
         self._known_devices: dict[str, set[str]] = defaultdict(set)
         self._known_ips: dict[str, set[str]] = defaultdict(set)
         self._known_recipients: dict[str, set[str]] = defaultdict(set)
@@ -166,6 +170,21 @@ class VelocityEngine:
         except Exception:
             pass
 
+    def _get_or_create_deque(self, account_key: str) -> deque[dict[str, Any]]:
+        """Return per-account deque with bounded LRU eviction to prevent OOM under account spraying."""
+        dq = self._events.get(account_key)
+        if dq is not None:
+            self._events.move_to_end(account_key)
+            return dq
+        if len(self._events) >= self._max_accounts:
+            evicted_key, _ = self._events.popitem(last=False)
+            self._known_devices.pop(evicted_key, None)
+            self._known_ips.pop(evicted_key, None)
+            self._known_recipients.pop(evicted_key, None)
+        dq = deque(maxlen=500)
+        self._events[account_key] = dq
+        return dq
+
     def record_transaction(
         self,
         req: PaymentScoreRequest,
@@ -185,7 +204,7 @@ class VelocityEngine:
             "trusted": bool(trust_entities),
         }
         with self._lock:
-            self._events[account_key].append(event_rec)
+            self._get_or_create_deque(account_key).append(event_rec)
             if trust_entities:
                 self._known_devices[account_key].add(req.device_id)
                 self._known_ips[account_key].add(req.ip_address)
@@ -217,7 +236,7 @@ class VelocityEngine:
                 history = self._load_recent_redis(account_key, cutoff_7d)
             else:
                 # Prune events older than 7 days
-                dq = self._events[account_key]
+                dq = self._get_or_create_deque(account_key)
                 while dq and dq[0]["ts"] < cutoff_7d:
                     dq.popleft()
                 history = list(dq)
@@ -283,7 +302,7 @@ class VelocityEngine:
                     "geo_lon": float(req.geo_lon),
                     "trusted": bool(trust_entities),
                 }
-                self._events[account_key].append(event_rec)
+                self._get_or_create_deque(account_key).append(event_rec)
                 if trust_entities:
                     self._known_devices[account_key].add(req.device_id)
                     self._known_ips[account_key].add(req.ip_address)

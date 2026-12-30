@@ -9,6 +9,7 @@ import structlog
 from chromadb.utils import embedding_functions
 
 from app.config import get_settings
+from app.security.pii_masker import mask_pii
 
 logger = structlog.get_logger(__name__)
 
@@ -53,21 +54,23 @@ def retrieve(
     query: str,
     top_k: int = 5,
     collection: chromadb.Collection | None = None,
+    tenant_id: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Retrieve the top-k most relevant case records for a query with in-memory caching.
+    """Retrieve the top-k most relevant case records for a query with tenant-scoped caching.
 
     Args:
         query: Natural language investigator question.
         top_k: Number of results to return.
         collection: Optional collection override (for testing).
+        tenant_id: Optional tenant boundary pushed down to ChromaDB query & cache key.
 
     Returns:
         List of dicts with keys: case_id, document, score, metadata
     """
     global _retrieval_cache
 
-    # If using default collection, check thread-safe in-memory LRU cache
-    cache_key = (query.strip().lower(), top_k)
+    # If using default collection, check thread-safe tenant-scoped in-memory cache
+    cache_key = (tenant_id or "__all__", query.strip().lower(), top_k)
     if collection is None:
         with _cache_lock:
             if cache_key in _retrieval_cache:
@@ -75,14 +78,18 @@ def retrieve(
 
     coll = collection or get_collection()
 
-    results = coll.query(
-        query_texts=[query],
-        n_results=top_k,
-        include=["documents", "metadatas", "distances"],
-    )
+    query_kwargs: dict[str, Any] = {
+        "query_texts": [query],
+        "n_results": top_k,
+        "include": ["documents", "metadatas", "distances"],
+    }
+    if tenant_id:
+        query_kwargs["where"] = {"tenant_id": tenant_id}
+
+    results = coll.query(**query_kwargs)
 
     if not results["documents"] or not results["documents"][0]:
-        logger.info("retrieval_empty", query=query)
+        logger.info("retrieval_empty", query=mask_pii(query[:100]))
         return []
 
     retrieved = []
@@ -107,7 +114,7 @@ def retrieve(
 
     logger.info(
         "cases_retrieved",
-        query=query[:100],
+        query=mask_pii(query[:100]),
         top_k=top_k,
         returned=len(retrieved),
         top_score=retrieved[0]["score"] if retrieved else None,

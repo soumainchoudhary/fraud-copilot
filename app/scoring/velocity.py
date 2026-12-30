@@ -190,7 +190,8 @@ class VelocityEngine:
                 self._known_devices[account_key].add(req.device_id)
                 self._known_ips[account_key].add(req.ip_address)
                 self._known_recipients[account_key].add(req.counterparty_id)
-            self._store_redis(account_key, event_rec, trust_entities=trust_entities)
+        # Perform network I/O outside in-memory lock to avoid thread contention
+        self._store_redis(account_key, event_rec, trust_entities=trust_entities)
 
     def compute_and_record(
         self,

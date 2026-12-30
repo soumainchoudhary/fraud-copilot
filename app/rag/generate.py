@@ -6,6 +6,8 @@ Gemini 3.8 Flash to generate cited answers.
 from __future__ import annotations
 
 import os
+import threading
+import time
 from typing import Any
 
 import httpx
@@ -52,6 +54,31 @@ def _format_case_context(cases: list[dict[str, Any]], redact_pii: bool = False) 
 
 
 _gemini_client: Any | None = None
+_cb_lock = threading.Lock()
+_cb_failures = 0
+_cb_open_until = 0.0
+_CB_FAILURE_THRESHOLD = 3
+_CB_COOLDOWN_SECONDS = 30.0
+
+
+def _cb_is_open() -> bool:
+    with _cb_lock:
+        return time.monotonic() < _cb_open_until
+
+
+def _cb_record_success() -> None:
+    global _cb_failures, _cb_open_until
+    with _cb_lock:
+        _cb_failures = 0
+        _cb_open_until = 0.0
+
+
+def _cb_record_failure() -> None:
+    global _cb_failures, _cb_open_until
+    with _cb_lock:
+        _cb_failures += 1
+        if _cb_failures >= _CB_FAILURE_THRESHOLD:
+            _cb_open_until = time.monotonic() + _CB_COOLDOWN_SECONDS
 
 
 def _get_gemini_client():
@@ -123,18 +150,33 @@ def generate_answer(
 Answer the question using ONLY the cases in <context> and <network_context>. Cite every claim with [Case: {{case_id}}]."""
 
     try:
+        if _cb_is_open():
+            raise RuntimeError("Gemini circuit breaker open")
         client = _get_gemini_client()
-        interaction = client.interactions.create(
-            model=settings.gemini_model,
-            system_instruction=SYSTEM_PROMPT,
-            input=prompt,
-            generation_config={
-                "temperature": 0.1,
-                "max_output_tokens": 1024,
-                "thinking_level": "low",
-            },
-        )
-        answer = interaction.output_text
+        last_err: Exception | None = None
+        interaction = None
+        for attempt in range(2):
+            try:
+                interaction = client.interactions.create(
+                    model=settings.gemini_model,
+                    system_instruction=SYSTEM_PROMPT,
+                    input=prompt,
+                    generation_config={
+                        "temperature": 0.1,
+                        "max_output_tokens": 1024,
+                        "thinking_level": "low",
+                    },
+                )
+                _cb_record_success()
+                break
+            except Exception as retry_err:
+                last_err = retry_err
+                if attempt == 0:
+                    time.sleep(0.25 * (2 ** attempt))
+        if interaction is None and last_err is not None:
+            _cb_record_failure()
+            raise last_err
+        answer = interaction.output_text if interaction is not None else ""
         logger.info(
             "answer_generated",
             query=mask_pii(query[:100]),

@@ -29,6 +29,24 @@ from app.scoring.shadow import shadow_engine
 from app.security.rbac import UserRole, require_role, resolve_tenant_id
 
 logger = structlog.get_logger(__name__)
+_background_tasks: set[asyncio.Task] = set()
+
+
+def _schedule_broadcast(payload: dict) -> None:
+    """Schedule a tracked WebSocket broadcast task and log unexpected failures."""
+    task = asyncio.create_task(stream_manager.broadcast(payload))
+    _background_tasks.add(task)
+
+    def _on_done(t: asyncio.Task) -> None:
+        _background_tasks.discard(t)
+        if not t.cancelled():
+            exc = t.exception()
+            if exc is not None:
+                logger.warning("ws_broadcast_task_failed", error=str(exc))
+
+    task.add_done_callback(_on_done)
+
+
 router = APIRouter(
     tags=["scoring"],
     dependencies=[
@@ -65,7 +83,7 @@ async def score(request: ScoreRequest) -> ScoreResponse:
     start_time = time.perf_counter()
     logger.info("score_request", request_id=request_id, transaction_id=request.transaction_id)
 
-    response = score_transaction(request)
+    response = await asyncio.to_thread(score_transaction, request)
     latency_seconds = time.perf_counter() - start_time
     metrics.inc_scored(flagged=response.flagged, latency_seconds=latency_seconds)
 
@@ -78,19 +96,17 @@ async def score(request: ScoreRequest) -> ScoreResponse:
 
     # 3. Real-time WebSocket Broadcast
     if stream_manager.active_connections:
-        asyncio.create_task(
-            stream_manager.broadcast({
-                "event": "TRANSACTION_SCORED",
-                "tenant_id": "default",
-                "transaction_id": response.transaction_id,
-                "amount": request.amount,
-                "risk_score": response.risk_score,
-                "flagged": response.flagged,
-                "alert_level": "CRITICAL" if response.risk_score >= 0.8 else ("WARNING" if response.flagged else "NORMAL"),
-                "model_version": response.model_version,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-            })
-        )
+        _schedule_broadcast({
+            "event": "TRANSACTION_SCORED",
+            "tenant_id": "default",
+            "transaction_id": response.transaction_id,
+            "amount": request.amount,
+            "risk_score": response.risk_score,
+            "flagged": response.flagged,
+            "alert_level": "CRITICAL" if response.risk_score >= 0.8 else ("WARNING" if response.flagged else "NORMAL"),
+            "model_version": response.model_version,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        })
 
     logger.info(
         "score_response",
@@ -112,7 +128,7 @@ async def score_transactions_batch(request: BatchScoreRequest) -> BatchScoreResp
     request_id = str(uuid.uuid4())
     logger.info("score_batch_request", request_id=request_id, batch_size=len(request.transactions))
 
-    response = score_batch(request.transactions)
+    response = await asyncio.to_thread(score_batch, request.transactions)
     for res in response.results:
         metrics.inc_scored(flagged=res.flagged, latency_seconds=response.total_latency_ms / (1000.0 * max(1, len(response.results))))
 
@@ -133,7 +149,10 @@ async def score_transactions_batch(request: BatchScoreRequest) -> BatchScoreResp
     return response
 
 
-@router.get("/scoring/drift")
+@router.get(
+    "/scoring/drift",
+    dependencies=[Depends(require_role(UserRole.INVESTIGATOR_L2, UserRole.COMPLIANCE_OFFICER, UserRole.ADMIN))],
+)
 def get_scoring_drift_report(model: str = "payment"):
     """Retrieve real-time Population Stability Index (PSI) drift monitoring metrics."""
     if model == "v1":
@@ -143,7 +162,10 @@ def get_scoring_drift_report(model: str = "payment"):
     return drift_monitor.evaluate_drift()
 
 
-@router.get("/scoring/shadow-metrics")
+@router.get(
+    "/scoring/shadow-metrics",
+    dependencies=[Depends(require_role(UserRole.INVESTIGATOR_L2, UserRole.COMPLIANCE_OFFICER, UserRole.ADMIN))],
+)
 def get_shadow_scoring_metrics():
     """Retrieve Champion vs Challenger model divergence and agreement telemetry."""
     return shadow_engine.get_metrics()
@@ -162,23 +184,21 @@ async def score_payment(payload: PaymentScoreRequest, request: Request) -> Payme
     metrics.inc_scored(flagged=response.flagged, latency_seconds=latency_seconds)
 
     if stream_manager.active_connections:
-        asyncio.create_task(
-            stream_manager.broadcast({
-                "event": "TRANSACTION_SCORED",
-                "tenant_id": payload.tenant_id,
-                "transaction_id": response.transaction_id,
-                "account_number": payload.account_number,
-                "upi_id": payload.counterparty_id,
-                "amount": payload.amount,
-                "risk_score": response.risk_score,
-                "decision": response.decision,
-                "flagged": response.flagged,
-                "created_case_id": response.created_case_id,
-                "alert_level": "CRITICAL" if response.decision == "BLOCK_AND_CASE" else ("WARNING" if response.decision == "CHALLENGE_STEP_UP" else "NORMAL"),
-                "model_version": response.model_version,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-            })
-        )
+        _schedule_broadcast({
+            "event": "TRANSACTION_SCORED",
+            "tenant_id": payload.tenant_id,
+            "transaction_id": response.transaction_id,
+            "account_number": payload.account_number,
+            "upi_id": payload.counterparty_id,
+            "amount": payload.amount,
+            "risk_score": response.risk_score,
+            "decision": response.decision,
+            "flagged": response.flagged,
+            "created_case_id": response.created_case_id,
+            "alert_level": "CRITICAL" if response.decision == "BLOCK_AND_CASE" else ("WARNING" if response.decision == "CHALLENGE_STEP_UP" else "NORMAL"),
+            "model_version": response.model_version,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        })
     return response
 
 
@@ -196,7 +216,10 @@ async def score_payment_batch_endpoint(payload: PaymentBatchScoreRequest, reques
     return response
 
 
-@router.get("/scoring/feedback")
+@router.get(
+    "/scoring/feedback",
+    dependencies=[Depends(require_role(UserRole.INVESTIGATOR_L2, UserRole.COMPLIANCE_OFFICER, UserRole.ADMIN))],
+)
 def get_analyst_feedback(request: Request, tenant_id: str = "default"):
     """Return active-learning analyst fraud/false-positive disposition records."""
     effective_tenant = resolve_tenant_id(request, tenant_id)

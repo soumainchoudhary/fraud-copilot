@@ -36,12 +36,20 @@ jobs:
 
       - name: Lint code
         run: |
-          ruff check app/ tests/
+          ruff check app/ tests/ alembic/
+
+      - name: Check frontend JS syntax
+        run: |
+          node --check app/static/app.js
 
       - name: Audit dependencies (advisory)
         run: |
           pip install --quiet pip-audit
           pip-audit -r requirements.txt || true
+
+      - name: Build Docker image (smoke check)
+        run: |
+          docker build -t fraud-copilot:ci .
 
       - name: Train payment XGBoost model
         run: |

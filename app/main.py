@@ -32,6 +32,7 @@ from app.routers.cases import _load_cases
 from app.routers.cases import router as cases_router
 from app.routers.customer import router as customer_router
 from app.routers.health import router as health_router
+from app.routers.legal import router as legal_router
 from app.routers.metrics import router as metrics_router
 from app.routers.score import router as score_router
 from app.routers.stream import payment_ingestion_worker
@@ -62,6 +63,19 @@ logger = structlog.get_logger(__name__)
 async def lifespan(app: FastAPI):
     """Application lifespan — initialize database, load model, warm up graph, BM25, and ChromaDB."""
     settings = get_settings()
+    if settings.sentry_dsn.strip():
+        try:
+            import importlib
+            sentry_sdk = importlib.import_module("sentry_sdk")
+            sentry_sdk.init(
+                dsn=settings.sentry_dsn.strip(),
+                environment=settings.environment,
+                send_default_pii=False,
+                traces_sample_rate=0.1,
+            )
+            logger.info("sentry_initialized", environment=settings.environment)
+        except Exception as e:
+            logger.warning("sentry_init_skipped", error=str(e))
     logger.info("startup", model_path=settings.model_path, gemini_model=settings.gemini_model, environment=settings.environment)
 
     # Fail fast on insecure configuration in production
@@ -202,8 +216,18 @@ app.add_middleware(RateLimitMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 
 
-# Health, WebSocket stream, and Prometheus metrics endpoints are public for monitoring & dashboard UI
+@app.middleware("http")
+async def record_http_metrics(request: Request, call_next):
+    from app.metrics import metrics
+    response = await call_next(request)
+    if request.url.path != "/metrics":
+        metrics.inc_http_request(request.method, response.status_code)
+    return response
+
+
+# Health, legal, WebSocket stream, and Prometheus metrics endpoints
 app.include_router(health_router)
+app.include_router(legal_router)
 app.include_router(metrics_router)
 app.include_router(stream_router)
 app.include_router(auth_router)

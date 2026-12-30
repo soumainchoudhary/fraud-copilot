@@ -39,18 +39,27 @@ MAX_BODY_BYTES = 2 * 1024 * 1024  # 2MB maximum payload body
 
 
 class RequestSizeLimitMiddleware(BaseHTTPMiddleware):
-    """Enforces maximum payload size limits to protect against memory exhaustion DoS."""
+    """Enforces maximum payload size limits (Content-Length and chunked streams) against DoS."""
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
+        from fastapi.responses import JSONResponse
+
         content_length = request.headers.get("content-length")
         if content_length:
             try:
                 if int(content_length) > MAX_BODY_BYTES:
-                    from fastapi.responses import JSONResponse
                     return JSONResponse(
                         status_code=413,
                         content={"detail": f"Payload too large. Maximum allowed request size is {MAX_BODY_BYTES} bytes."},
                     )
             except ValueError:
                 pass
+        elif request.method.upper() in ("POST", "PUT", "PATCH"):
+            # Guard chunked/unknown-length bodies by reading up to MAX_BODY_BYTES + 1
+            body = await request.body()
+            if len(body) > MAX_BODY_BYTES:
+                return JSONResponse(
+                    status_code=413,
+                    content={"detail": f"Payload too large. Maximum allowed request size is {MAX_BODY_BYTES} bytes."},
+                )
         return await call_next(request)

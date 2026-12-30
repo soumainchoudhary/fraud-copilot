@@ -41,6 +41,24 @@ def readiness(response: Response) -> dict:
         checks["database"] = "unavailable"
         is_ready = False
 
+    # Check optional Redis connectivity
+    if settings.redis_url.strip():
+        try:
+            import importlib
+            redis_mod = importlib.import_module("redis")
+            client = redis_mod.Redis.from_url(settings.redis_url.strip(), socket_connect_timeout=2)
+            client.ping()
+            checks["redis"] = "connected"
+        except Exception as e:
+            logger.warning("readiness_redis_check_failed", error=str(e))
+            checks["redis"] = "unavailable"
+    else:
+        checks["redis"] = "not_configured"
+
+    # Check ChromaDB persistence directory
+    chroma_dir = Path(settings.chroma_persist_dir)
+    checks["chroma_db"] = "available" if chroma_dir.exists() else "not_initialized"
+
     # Check ML model artifacts
     model_path = Path(settings.model_path)
     payment_model_path = Path(settings.payment_model_path)

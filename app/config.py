@@ -54,8 +54,9 @@ class Settings(BaseSettings):
     enable_security_headers: bool = True
     max_query_length: int = 1000
 
-    # --- Logging ---
+    # --- Logging & Observability ---
     log_level: str = "INFO"
+    sentry_dsn: str = ""
 
     @property
     def cors_origins(self) -> List[str]:

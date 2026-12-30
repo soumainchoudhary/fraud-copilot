@@ -26,10 +26,9 @@ ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-# Copy application code and seed data
+# Copy application code (mount /app/data and /app/models as runtime volumes)
 COPY app/ ./app/
 COPY models/ ./models/
-COPY data/ ./data/
 
 # Ensure runtime directories exist and non-root appuser owns /app
 RUN mkdir -p /app/data /app/models \
@@ -44,5 +43,5 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
 

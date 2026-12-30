@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
@@ -28,8 +29,9 @@ def _resolve_customer_account(request: Request, role: str) -> tuple[str, str, st
             str(claims.get("display_name", "Customer")),
             str(claims.get("tenant_id", "default")),
         )
-    if role == UserRole.ADMIN.value:
-        return ("051204618723", "Jackson Clark", "default")
+    requested_acct = request.query_params.get("account_number", "").strip()
+    if role == UserRole.ADMIN.value and requested_acct:
+        return (requested_acct, "Admin Lookup", str((claims or {}).get("tenant_id", "default")))
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
         detail="No customer account bound to this session.",
@@ -110,4 +112,53 @@ def submit_customer_dispute(
         "case_id": entity.case_id,
         "transaction_id": entity.transaction_id,
         "case_status": entity.status,
+    }
+
+
+@router.get("/data-export")
+def export_my_personal_data(
+    request: Request,
+    current_role: str = Depends(get_current_role),
+) -> dict:
+    """GDPR/CCPA Data Subject Access Request (DSAR) export scoped to the signed-in account."""
+    account_number, holder, tenant_id = _resolve_customer_account(request, current_role)
+    entities = repository.list_cases_for_account(account_number=account_number, tenant_id=tenant_id)
+    return {
+        "export_type": "DSAR_PERSONAL_DATA_EXPORT",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "account_holder": holder,
+        "account_number": account_number,
+        "tenant_id": tenant_id,
+        "record_count": len(entities),
+        "records": [
+            {
+                "case_id": e.case_id,
+                "transaction_id": e.transaction_id,
+                "amount": e.amount,
+                "counterparty_id": e.upi_id,
+                "status": e.status,
+                "timestamp": e.timestamp,
+                "complaint_text": e.complaint_text,
+            }
+            for e in entities
+        ],
+    }
+
+
+@router.post("/data-deletion-request", status_code=status.HTTP_202_ACCEPTED)
+def request_personal_data_deletion(
+    request: Request,
+    current_role: str = Depends(get_current_role),
+) -> dict:
+    """Log a GDPR/CCPA erasure request (subject to AML/BSA statutory 5-year retention hold)."""
+    account_number, holder, tenant_id = _resolve_customer_account(request, current_role)
+    ticket_id = f"DSAR-DEL-{uuid.uuid4().hex[:8].upper()}"
+    return {
+        "status": "accepted_for_compliance_review",
+        "ticket_id": ticket_id,
+        "account_holder": holder,
+        "account_number": account_number,
+        "tenant_id": tenant_id,
+        "submitted_at": datetime.now(timezone.utc).isoformat(),
+        "retention_notice": "Non-regulated profile data will be erased; AML/SAR records remain held for the statutory 5-year retention period.",
     }

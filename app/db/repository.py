@@ -337,12 +337,16 @@ class CaseRepository:
             session.refresh(entity)
             return entity
 
-    def get_feedback_records(self, tenant_id: str = "default") -> list[dict[str, Any]]:
+    def get_feedback_records(self, tenant_id: str = "default", limit: int = 1000) -> list[dict[str, Any]]:
         """Retrieve analyst-adjudicated feedback samples for model retraining."""
         with self.get_session() as session:
-            rows = session.query(AnalystFeedbackEntity).filter(
-                AnalystFeedbackEntity.tenant_id == tenant_id
-            ).all()
+            rows = (
+                session.query(AnalystFeedbackEntity)
+                .filter(AnalystFeedbackEntity.tenant_id == tenant_id)
+                .order_by(AnalystFeedbackEntity.created_at.desc())
+                .limit(max(1, min(limit, 5000)))
+                .all()
+            )
             out = []
             for r in rows:
                 try:
@@ -505,19 +509,26 @@ class CaseRepository:
                 average_risk_score=round(float(avg_risk), 4),
             )
 
-    def get_all_active_cases_dict(self, tenant_id: str = "default") -> list[dict[str, Any]]:
-        """Return all active non-deleted cases as dicts (for graph and retrieval indexing)."""
+    def get_all_active_cases_dict(self, tenant_id: str = "default", limit: int = 5000) -> list[dict[str, Any]]:
+        """Return active non-deleted cases as dicts (bounded for graph and retrieval indexing)."""
         with self.get_session() as session:
-            entities = session.query(CaseEntity).filter(
-                CaseEntity.tenant_id == tenant_id,
-                CaseEntity.is_deleted.is_(False),
-            ).all()
+            entities = (
+                session.query(CaseEntity)
+                .filter(
+                    CaseEntity.tenant_id == tenant_id,
+                    CaseEntity.is_deleted.is_(False),
+                )
+                .order_by(CaseEntity.created_at.desc())
+                .limit(max(1, min(limit, 10000)))
+                .all()
+            )
             return [e.to_dict() for e in entities]
 
     def list_cases_for_account(
         self,
         account_number: str,
         tenant_id: str = "default",
+        limit: int = 200,
     ) -> list[CaseEntity]:
         """Return active cases scoped strictly to a specific customer's account number."""
         with self.get_session() as session:
@@ -529,6 +540,7 @@ class CaseRepository:
                     CaseEntity.is_deleted.is_(False),
                 )
                 .order_by(CaseEntity.created_at.desc())
+                .limit(max(1, min(limit, 1000)))
                 .all()
             )
 
@@ -588,13 +600,14 @@ class CaseRepository:
                 UserAccountEntity.is_active.is_(True),
             ).first()
 
-    def list_users(self, tenant_id: str = "default") -> list[UserAccountEntity]:
+    def list_users(self, tenant_id: str = "default", limit: int = 500) -> list[UserAccountEntity]:
         self.seed_users_if_empty()
         with self.get_session() as session:
             return (
                 session.query(UserAccountEntity)
                 .filter(UserAccountEntity.tenant_id == tenant_id, UserAccountEntity.is_active.is_(True))
                 .order_by(UserAccountEntity.id.asc())
+                .limit(max(1, min(limit, 2000)))
                 .all()
             )
 

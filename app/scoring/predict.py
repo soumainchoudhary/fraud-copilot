@@ -203,6 +203,9 @@ def load_model(path: str | Path | None = None) -> dict[str, Any]:
             f"Model not found at {model_path}. Run 'python -m app.scoring.train' first."
         )
 
+    from app.scoring.integrity import verify_artifact_sha256
+
+    verify_artifact_sha256(model_path, settings.model_sha256)
     _model_artifact = joblib.load(model_path)
     _extract_pipeline_optimizations(_model_artifact["pipeline"])
     logger.info(

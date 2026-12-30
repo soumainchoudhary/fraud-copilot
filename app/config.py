@@ -20,9 +20,11 @@ class Settings(BaseSettings):
 
     # --- Model ---
     model_path: str = "models/xgboost_fraud_v1.joblib"
+    model_sha256: str = ""
     model_version: str = "xgboost-v1"
     flag_threshold: float = 0.5
     payment_model_path: str = "models/payment_xgb_v2.joblib"
+    payment_model_sha256: str = ""
     payment_model_version: str = "payment-xgb-v2"
     challenge_threshold: float = 0.35
     block_threshold: float = 0.75

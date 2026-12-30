@@ -15,11 +15,33 @@ from app.security.rbac import UserRole
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 # Per-account login brute-force protection (5 failed attempts -> 15 minute lockout)
+# Uses Redis when REDIS_URL is configured for cross-worker consistency, with memory fallback.
 _MAX_LOGIN_FAILURES = 5
 _LOCKOUT_SECONDS = 900
 _login_guard_lock = threading.Lock()
 _failed_logins: dict[str, list[float]] = {}
 _locked_until: dict[str, float] = {}
+_login_redis_client = None
+_login_redis_checked = False
+
+
+def _get_login_redis():
+    global _login_redis_client, _login_redis_checked
+    if _login_redis_checked:
+        return _login_redis_client
+    _login_redis_checked = True
+    import os
+    target_url = os.getenv("REDIS_URL") or get_settings().redis_url
+    if target_url:
+        try:
+            import importlib
+            redis_mod = importlib.import_module("redis")
+            client = redis_mod.Redis.from_url(target_url, decode_responses=True)
+            client.ping()
+            _login_redis_client = client
+        except Exception:
+            _login_redis_client = None
+    return _login_redis_client
 
 
 def reset_login_guard() -> None:
@@ -30,6 +52,20 @@ def reset_login_guard() -> None:
 
 
 def _check_login_lockout(email_key: str) -> None:
+    redis_client = _get_login_redis()
+    if redis_client is not None:
+        try:
+            ttl = redis_client.ttl(f"auth:lock:{email_key}")
+            if ttl and int(ttl) > 0:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Too many failed login attempts. Account temporarily locked.",
+                    headers={"Retry-After": str(int(ttl))},
+                )
+        except HTTPException:
+            raise
+        except Exception:
+            pass
     now = time.time()
     with _login_guard_lock:
         until = _locked_until.get(email_key, 0.0)
@@ -45,6 +81,19 @@ def _check_login_lockout(email_key: str) -> None:
 
 
 def _record_login_failure(email_key: str) -> None:
+    redis_client = _get_login_redis()
+    if redis_client is not None:
+        try:
+            fail_key = f"auth:fail:{email_key}"
+            count = redis_client.incr(fail_key)
+            if count == 1:
+                redis_client.expire(fail_key, _LOCKOUT_SECONDS)
+            if count >= _MAX_LOGIN_FAILURES:
+                redis_client.setex(f"auth:lock:{email_key}", _LOCKOUT_SECONDS, "1")
+                redis_client.delete(fail_key)
+            return
+        except Exception:
+            pass
     now = time.time()
     cutoff = now - _LOCKOUT_SECONDS
     with _login_guard_lock:
@@ -57,6 +106,12 @@ def _record_login_failure(email_key: str) -> None:
 
 
 def _clear_login_failures(email_key: str) -> None:
+    redis_client = _get_login_redis()
+    if redis_client is not None:
+        try:
+            redis_client.delete(f"auth:fail:{email_key}", f"auth:lock:{email_key}")
+        except Exception:
+            pass
     with _login_guard_lock:
         _failed_logins.pop(email_key, None)
         _locked_until.pop(email_key, None)

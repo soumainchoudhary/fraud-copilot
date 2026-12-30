@@ -18,7 +18,12 @@ class EntityGraphService:
     def __init__(self):
         self.graph = nx.Graph()
         self._lock = threading.RLock()
-        self._case_index: dict[str, str] = {}  # case_id -> node_id
+
+    def _entity_node_id(self, tenant_id: str, prefix: str, raw_id: str) -> str:
+        """Scope non-default tenant entity nodes so risk scores cannot bleed across tenants."""
+        if tenant_id and tenant_id != "default":
+            return f"{tenant_id}:{prefix}:{raw_id}"
+        return f"{prefix}:{raw_id}"
 
     def add_case_to_graph(self, c: dict[str, Any], target_graph: nx.Graph | None = None) -> None:
         """Insert or update a single case and all its linked entity edges in the graph."""
@@ -32,6 +37,7 @@ class EntityGraphService:
             return
 
         case_node = f"case:{case_id}"
+        tenant_id = str(c.get("tenant_id", "default") or "default")
         risk_score = float(c.get("risk_score", 0.0))
         g.add_node(
             case_node,
@@ -41,14 +47,14 @@ class EntityGraphService:
             risk_score=risk_score,
             status=c.get("status", "open"),
             amount=float(c.get("amount", 0.0)),
-            tenant_id=c.get("tenant_id", "default"),
+            tenant_id=tenant_id,
             tags=list(c.get("tags", []) or []),
         )
 
         # 1. Primary Account
         acc = c.get("account_number")
+        acc_node = self._entity_node_id(tenant_id, "acc", acc) if acc else ""
         if acc:
-            acc_node = f"acc:{acc}"
             if not g.has_node(acc_node):
                 g.add_node(
                     acc_node,
@@ -57,6 +63,7 @@ class EntityGraphService:
                     entity_type="account",
                     holder=c.get("account_holder", "Unknown"),
                     risk_score=risk_score,
+                    tenant_id=tenant_id,
                 )
             else:
                 g.nodes[acc_node]["risk_score"] = max(g.nodes[acc_node].get("risk_score", 0.0), risk_score)
@@ -65,47 +72,47 @@ class EntityGraphService:
         # 2. UPI Identifier
         upi = c.get("upi_id")
         if upi:
-            upi_node = f"upi:{upi}"
+            upi_node = self._entity_node_id(tenant_id, "upi", upi)
             if not g.has_node(upi_node):
-                g.add_node(upi_node, id=upi_node, label=upi, entity_type="upi", risk_score=risk_score)
+                g.add_node(upi_node, id=upi_node, label=upi, entity_type="upi", risk_score=risk_score, tenant_id=tenant_id)
             else:
                 g.nodes[upi_node]["risk_score"] = max(g.nodes[upi_node].get("risk_score", 0.0), risk_score)
             g.add_edge(case_node, upi_node, relation="ROUTED_VIA_UPI")
             if acc:
-                g.add_edge(f"acc:{acc}", upi_node, relation="LINKED_UPI")
+                g.add_edge(acc_node, upi_node, relation="LINKED_UPI")
 
         # 3. Linked Accounts (Mule network bridges)
         for linked in c.get("linked_accounts", []):
             if linked and linked != acc:
-                linked_node = f"acc:{linked}"
+                linked_node = self._entity_node_id(tenant_id, "acc", linked)
                 if not g.has_node(linked_node):
-                    g.add_node(linked_node, id=linked_node, label=linked, entity_type="account", risk_score=risk_score * 0.9)
+                    g.add_node(linked_node, id=linked_node, label=linked, entity_type="account", risk_score=risk_score * 0.9, tenant_id=tenant_id)
                 g.add_edge(case_node, linked_node, relation="MULE_HOP")
                 if acc:
-                    g.add_edge(f"acc:{acc}", linked_node, relation="TRANSFERRED_TO")
+                    g.add_edge(acc_node, linked_node, relation="TRANSFERRED_TO")
 
         # 4. Device IDs
         for dev in c.get("device_ids", []):
             if dev:
-                dev_node = f"dev:{dev}"
+                dev_node = self._entity_node_id(tenant_id, "dev", dev)
                 if not g.has_node(dev_node):
-                    g.add_node(dev_node, id=dev_node, label=dev, entity_type="device", risk_score=risk_score)
+                    g.add_node(dev_node, id=dev_node, label=dev, entity_type="device", risk_score=risk_score, tenant_id=tenant_id)
                 g.add_edge(case_node, dev_node, relation="ACCESSED_FROM_DEVICE")
 
         # 5. IP Addresses
         for ip in c.get("ip_addresses", []):
             if ip:
-                ip_node = f"ip:{ip}"
+                ip_node = self._entity_node_id(tenant_id, "ip", ip)
                 if not g.has_node(ip_node):
-                    g.add_node(ip_node, id=ip_node, label=ip, entity_type="ip", risk_score=risk_score)
+                    g.add_node(ip_node, id=ip_node, label=ip, entity_type="ip", risk_score=risk_score, tenant_id=tenant_id)
                 g.add_edge(case_node, ip_node, relation="ORIGINATED_FROM_IP")
 
         # 6. Phone Numbers
         phone = c.get("phone")
         if phone and phone != "N/A":
-            phone_node = f"phone:{phone}"
+            phone_node = self._entity_node_id(tenant_id, "phone", phone)
             if not g.has_node(phone_node):
-                g.add_node(phone_node, id=phone_node, label=phone, entity_type="phone", risk_score=risk_score)
+                g.add_node(phone_node, id=phone_node, label=phone, entity_type="phone", risk_score=risk_score, tenant_id=tenant_id)
             g.add_edge(case_node, phone_node, relation="REGISTERED_PHONE")
 
     def build_graph(self, cases: list[dict[str, Any]]) -> nx.Graph:

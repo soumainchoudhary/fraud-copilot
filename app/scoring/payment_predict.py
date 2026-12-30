@@ -64,6 +64,9 @@ def load_payment_model(path: str | Path | None = None) -> dict[str, Any]:
             f"Payment model not found at {model_path}. Run 'python -m app.scoring.payment_train' first."
         )
 
+    from app.scoring.integrity import verify_artifact_sha256
+
+    verify_artifact_sha256(model_path, settings.payment_model_sha256)
     _payment_artifact = joblib.load(model_path)
 
     # Calibrate isolated Payment DriftMonitor with real training baseline quantiles

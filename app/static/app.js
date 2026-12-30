@@ -881,7 +881,8 @@ function updateAssistantMessage(id, answerText, sources) {
   if (!bubble) return;
 
   let formatted = escapeHtml(answerText).replace(/\[Case:\s*([A-Za-z0-9-]+)\]/g, (match, caseId) => {
-    return `<button type="button" class="citation-pill" onclick="openCaseById('${caseId}')">🔍 ${caseId}</button>`;
+    const safeId = escapeHtml(caseId);
+    return `<button type="button" class="citation-pill" onclick="openCaseById('${safeId}')">🔍 ${safeId}</button>`;
   });
 
   formatted = formatted.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');

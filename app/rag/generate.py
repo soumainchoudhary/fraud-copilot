@@ -1,7 +1,7 @@
 """RAG answer generation using Google Gemini API.
 
-Constructs a grounded prompt from retrieved case records and uses
-Gemini 3.8 Flash to generate cited answers.
+Constructs a grounded prompt from retrieved case records and uses the
+configured Gemini model (default: gemini-2.5-flash) to generate cited answers.
 """
 from __future__ import annotations
 

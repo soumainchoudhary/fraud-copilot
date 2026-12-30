@@ -1,4 +1,5 @@
 """RAG investigation assistant endpoint."""
+import threading
 import time
 import uuid
 
@@ -14,6 +15,10 @@ from app.security.pii_masker import mask_pii
 from app.security.rbac import UserRole, get_current_role, require_role, resolve_tenant_id
 
 logger = structlog.get_logger(__name__)
+_answer_cache_lock = threading.Lock()
+_answer_cache: dict[tuple[str, bool, int, str], tuple[float, AskResponse]] = {}
+_ANSWER_CACHE_TTL_SECONDS = 300.0
+_ANSWER_CACHE_MAX_SIZE = 128
 router = APIRouter(
     tags=["rag"],
     dependencies=[
@@ -93,6 +98,16 @@ def ask(
         role=current_role,
     )
 
+    # 0. Check short-TTL tenant- & role-scoped answer cache to reduce redundant LLM costs
+    cache_key = (effective_tenant, redact_for_role, ask_req.top_k, ask_req.query.strip().lower())
+    now_mono = time.monotonic()
+    with _answer_cache_lock:
+        cached = _answer_cache.get(cache_key)
+        if cached and now_mono < cached[0]:
+            return cached[1]
+        if cached:
+            _answer_cache.pop(cache_key, None)
+
     # 1. Retrieve top-k cases scoped to tenant boundary (pushed down to ChromaDB & cache key)
     retrieved_raw = retrieve(query=ask_req.query, top_k=ask_req.top_k, tenant_id=effective_tenant)
     retrieved = [
@@ -110,11 +125,8 @@ def ask(
     # 2. Enrich with live 2-hop NetworkX graph topology (for default tenant graph)
     graph_ctx = _build_graph_context(retrieved) if effective_tenant == "default" else ""
 
-    # 3. Generate answer with citations (passing graph_context when available)
-    if graph_ctx:
-        answer = generate_answer(query=ask_req.query, retrieved_cases=retrieved, graph_context=graph_ctx)
-    else:
-        answer = generate_answer(query=ask_req.query, retrieved_cases=retrieved)
+    # 3. Generate answer with citations (single call with optional graph_context)
+    answer = generate_answer(query=ask_req.query, retrieved_cases=retrieved, graph_context=graph_ctx)
 
     # 4. Build Source objects with role-scoped PII masking
     sources = [
@@ -126,6 +138,13 @@ def ask(
         for r in retrieved
     ]
 
+    resp = AskResponse(answer=answer, sources=sources)
+    if retrieved and not answer.startswith("[LLM unavailable"):
+        with _answer_cache_lock:
+            if len(_answer_cache) >= _ANSWER_CACHE_MAX_SIZE:
+                _answer_cache.pop(next(iter(_answer_cache)))
+            _answer_cache[cache_key] = (now_mono + _ANSWER_CACHE_TTL_SECONDS, resp)
+
     latency_ms = (time.perf_counter() - start_time) * 1000
     logger.info(
         "ask_response",
@@ -135,4 +154,4 @@ def ask(
         latency_ms=round(latency_ms, 2),
     )
 
-    return AskResponse(answer=answer, sources=sources)
+    return resp

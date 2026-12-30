@@ -196,7 +196,7 @@ class DemoLoginRequest(BaseModel):
 
 def _build_session_response(user) -> dict:
     cfg = ROLE_WORKSPACE_CONFIG.get(user.role, ROLE_WORKSPACE_CONFIG[UserRole.USER.value])
-    extra = {"display_name": user.display_name, "email": user.email}
+    extra = {"display_name": user.display_name, "email": user.email, "sub_type": "user"}
     if user.account_number:
         extra["account_number"] = user.account_number
     token = create_access_token(

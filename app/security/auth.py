@@ -56,10 +56,10 @@ def _get_jwt_signing_key() -> bytes:
     settings = get_settings()
     configured = settings.auth_secret_key.strip()
     is_prod = settings.environment.strip().lower() == "production"
-    if not configured or configured == _DEV_PLACEHOLDER_SECRET or len(configured) < 16:
+    if not configured or configured == _DEV_PLACEHOLDER_SECRET or len(configured) < 32:
         if is_prod:
             raise RuntimeError(
-                "Production configuration error: AUTH_SECRET_KEY must be set to a strong non-default secret."
+                "Production configuration error: AUTH_SECRET_KEY must be set to a strong non-default secret (>= 32 chars)."
             )
         return _PROCESS_EPHEMERAL_SECRET.encode("utf-8")
     return configured.encode("utf-8")
@@ -215,7 +215,7 @@ def verify_api_key(
             claims = decode_access_token(raw_token)
             sub = str(claims.get("sub", ""))
             # For persisted user accounts, ensure account is still active and role was not demoted
-            if sub.startswith("user-"):
+            if claims.get("sub_type") == "user" or sub.startswith("user-"):
                 from app.db.repository import repository
                 db_user = repository.get_user_by_id(sub)
                 if not db_user or not db_user.is_active:

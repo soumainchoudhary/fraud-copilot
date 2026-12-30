@@ -5,10 +5,12 @@ import json
 from datetime import datetime, timezone
 from typing import Any
 
+import structlog
 from sqlalchemy import (
     Boolean,
     Column,
     Float,
+    ForeignKey,
     Index,
     Integer,
     String,
@@ -16,6 +18,8 @@ from sqlalchemy import (
 )
 
 from app.db.database import Base
+
+logger = structlog.get_logger(__name__)
 
 
 class CaseEntity(Base):
@@ -68,14 +72,21 @@ class CaseEntity(Base):
     __table_args__ = (
         Index("ix_tenant_status", "tenant_id", "status"),
         Index("ix_tenant_is_deleted", "tenant_id", "is_deleted"),
+        Index("ix_cases_tenant_account", "tenant_id", "account_number"),
     )
+
+    def _safe_json_load(self, raw: str | None, fallback: Any, field_name: str) -> Any:
+        if not raw:
+            return fallback
+        try:
+            return json.loads(raw)
+        except Exception as e:
+            logger.warning("corrupt_case_json_field", case_id=self.case_id, field=field_name, error=str(e))
+            return fallback
 
     @property
     def linked_accounts(self) -> list[str]:
-        try:
-            return json.loads(self._linked_accounts or "[]")
-        except Exception:
-            return []
+        return self._safe_json_load(self._linked_accounts, [], "linked_accounts")
 
     @linked_accounts.setter
     def linked_accounts(self, val: list[str]) -> None:
@@ -83,10 +94,7 @@ class CaseEntity(Base):
 
     @property
     def linked_upis(self) -> list[str]:
-        try:
-            return json.loads(self._linked_upis or "[]")
-        except Exception:
-            return []
+        return self._safe_json_load(self._linked_upis, [], "linked_upis")
 
     @linked_upis.setter
     def linked_upis(self, val: list[str]) -> None:
@@ -94,10 +102,7 @@ class CaseEntity(Base):
 
     @property
     def device_ids(self) -> list[str]:
-        try:
-            return json.loads(self._device_ids or "[]")
-        except Exception:
-            return []
+        return self._safe_json_load(self._device_ids, [], "device_ids")
 
     @device_ids.setter
     def device_ids(self, val: list[str]) -> None:
@@ -105,10 +110,7 @@ class CaseEntity(Base):
 
     @property
     def ip_addresses(self) -> list[str]:
-        try:
-            return json.loads(self._ip_addresses or "[]")
-        except Exception:
-            return []
+        return self._safe_json_load(self._ip_addresses, [], "ip_addresses")
 
     @ip_addresses.setter
     def ip_addresses(self, val: list[str]) -> None:
@@ -116,10 +118,7 @@ class CaseEntity(Base):
 
     @property
     def tags(self) -> list[str]:
-        try:
-            return json.loads(self._tags or "[]")
-        except Exception:
-            return []
+        return self._safe_json_load(self._tags, [], "tags")
 
     @tags.setter
     def tags(self, val: list[str]) -> None:
@@ -127,10 +126,7 @@ class CaseEntity(Base):
 
     @property
     def audit_trail(self) -> list[dict[str, Any]]:
-        try:
-            return json.loads(self._audit_trail or "[]")
-        except Exception:
-            return []
+        return self._safe_json_load(self._audit_trail, [], "audit_trail")
 
     @audit_trail.setter
     def audit_trail(self, val: list[dict[str, Any]]) -> None:
@@ -138,11 +134,8 @@ class CaseEntity(Base):
 
     @property
     def features_snapshot(self) -> dict[str, Any]:
-        try:
-            data = json.loads(self._features_snapshot or "{}")
-            return data if isinstance(data, dict) else {}
-        except Exception:
-            return {}
+        data = self._safe_json_load(self._features_snapshot, {}, "features_snapshot")
+        return data if isinstance(data, dict) else {}
 
     @features_snapshot.setter
     def features_snapshot(self, val: dict[str, Any]) -> None:
@@ -200,12 +193,16 @@ class CaseAuditEventEntity(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     tenant_id = Column(String(64), nullable=False, default="default", index=True)
-    case_id = Column(String(64), nullable=False, index=True)
+    case_id = Column(String(64), ForeignKey("cases.case_id", ondelete="CASCADE"), nullable=False, index=True)
     timestamp = Column(String(64), nullable=False, default=lambda: datetime.now(timezone.utc).isoformat())
     action = Column(String(64), nullable=False)
     actor = Column(String(64), nullable=False)
     role = Column(String(64), nullable=False)
     details_json = Column(Text, nullable=False, default="{}")
+
+    __table_args__ = (
+        Index("ix_audit_tenant_case", "tenant_id", "case_id"),
+    )
 
 
 class AnalystFeedbackEntity(Base):
@@ -215,13 +212,17 @@ class AnalystFeedbackEntity(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     tenant_id = Column(String(64), nullable=False, default="default", index=True)
-    case_id = Column(String(64), nullable=False, index=True)
+    case_id = Column(String(64), ForeignKey("cases.case_id", ondelete="CASCADE"), nullable=False, index=True)
     transaction_id = Column(String(64), nullable=False, index=True)
     disposition = Column(String(32), nullable=False)
     label = Column(Integer, nullable=False)  # 1 = confirmed_fraud, 0 = false_positive
     features_json = Column(Text, nullable=False, default="{}")
     actor = Column(String(64), nullable=False, default="analyst")
     created_at = Column(String(64), nullable=False, default=lambda: datetime.now(timezone.utc).isoformat())
+
+    __table_args__ = (
+        Index("ix_feedback_tenant_case", "tenant_id", "case_id"),
+    )
 
 
 class UserAccountEntity(Base):

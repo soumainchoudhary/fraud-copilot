@@ -171,8 +171,8 @@ def update_case(
     metrics.inc_case_update()
     try:
         ingest_cases(cases=[entity.to_dict()])
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("case_update_vector_sync_failed", case_id=entity.case_id, error=str(e))
     _sync_in_memory_indexes(tenant_id=effective_tenant)
     logger.info(
         "case_updated",

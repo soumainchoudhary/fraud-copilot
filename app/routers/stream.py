@@ -157,7 +157,7 @@ async def websocket_live_transactions(websocket: WebSocket):
             sub = str(claims.get("sub", ""))
             ws_role = str(claims.get("role", "")).upper()
             ws_tenant = str(claims.get("tenant_id", "default"))
-            if sub.startswith("user-"):
+            if claims.get("sub_type") == "user" or sub.startswith("user-"):
                 from app.db.repository import repository
                 db_user = repository.get_user_by_id(sub)
                 if not db_user or not db_user.is_active:

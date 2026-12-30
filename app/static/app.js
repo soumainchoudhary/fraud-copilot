@@ -2087,7 +2087,7 @@ async function triggerPaymentRetrain() {
     if (!res.ok) throw new Error(data.detail || 'Retrain failed');
     if (out) {
       out.style.display = 'block';
-      out.innerHTML = `<strong>Model Updated</strong> · Precision-Recall: ${data.metrics?.pr_auc ?? '—'} · F1: ${data.metrics?.f1 ?? '—'} · Alert Threshold: ${data.threshold} · Confirmed Outcomes: ${data.feedback_samples_included}`;
+      out.innerHTML = `<strong>Model Updated</strong> · Precision-Recall: ${escapeHtml(String(data.metrics?.pr_auc ?? '—'))} · F1: ${escapeHtml(String(data.metrics?.f1 ?? '—'))} · Alert Threshold: ${escapeHtml(String(data.threshold ?? '—'))} · Confirmed Outcomes: ${escapeHtml(String(data.feedback_samples_included ?? 0))}`;
     }
     showToast('Risk scoring model updated and activated.', 'success', 'Model Updated');
     refreshDriftAndShadow();

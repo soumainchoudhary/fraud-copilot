@@ -62,7 +62,22 @@ logger = structlog.get_logger(__name__)
 async def lifespan(app: FastAPI):
     """Application lifespan — initialize database, load model, warm up graph, BM25, and ChromaDB."""
     settings = get_settings()
-    logger.info("startup", model_path=settings.model_path, gemini_model=settings.gemini_model)
+    logger.info("startup", model_path=settings.model_path, gemini_model=settings.gemini_model, environment=settings.environment)
+
+    # Fail fast on insecure configuration in production
+    if settings.environment.strip().lower() == "production":
+        from app.security.auth import _DEV_PLACEHOLDER_SECRET
+        secret = settings.auth_secret_key.strip()
+        if not secret or secret == _DEV_PLACEHOLDER_SECRET or len(secret) < 32:
+            raise RuntimeError(
+                "Production startup aborted: AUTH_SECRET_KEY must be set to a non-default secret (>= 32 chars)."
+            )
+        if not settings.api_key.strip():
+            raise RuntimeError(
+                "Production startup aborted: API_KEY must be configured."
+            )
+        if settings.enable_demo_login:
+            logger.warning("production_demo_login_ignored", reason="ENVIRONMENT=production overrides ENABLE_DEMO_LOGIN")
 
     # Initialize relational database tables & seed synthetic cases + users if needed
     try:

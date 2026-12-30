@@ -1,7 +1,10 @@
 """Authentication router: credential sign-in, demo role login, session inspection, and JWT issuance."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+import threading
+import time
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
 from app.config import get_settings
@@ -10,6 +13,78 @@ from app.security.auth import create_access_token, revoke_token, verify_api_key,
 from app.security.rbac import UserRole
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+# Per-account login brute-force protection (5 failed attempts -> 15 minute lockout)
+_MAX_LOGIN_FAILURES = 5
+_LOCKOUT_SECONDS = 900
+_login_guard_lock = threading.Lock()
+_failed_logins: dict[str, list[float]] = {}
+_locked_until: dict[str, float] = {}
+
+
+def reset_login_guard() -> None:
+    """Reset in-memory login failure counters (used by tests)."""
+    with _login_guard_lock:
+        _failed_logins.clear()
+        _locked_until.clear()
+
+
+def _check_login_lockout(email_key: str) -> None:
+    now = time.time()
+    with _login_guard_lock:
+        until = _locked_until.get(email_key, 0.0)
+        if until > now:
+            retry_after = max(1, int(until - now))
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed login attempts. Account temporarily locked.",
+                headers={"Retry-After": str(retry_after)},
+            )
+        if until:
+            _locked_until.pop(email_key, None)
+
+
+def _record_login_failure(email_key: str) -> None:
+    now = time.time()
+    cutoff = now - _LOCKOUT_SECONDS
+    with _login_guard_lock:
+        attempts = [t for t in _failed_logins.get(email_key, []) if t > cutoff]
+        attempts.append(now)
+        _failed_logins[email_key] = attempts
+        if len(attempts) >= _MAX_LOGIN_FAILURES:
+            _locked_until[email_key] = now + _LOCKOUT_SECONDS
+            _failed_logins.pop(email_key, None)
+
+
+def _clear_login_failures(email_key: str) -> None:
+    with _login_guard_lock:
+        _failed_logins.pop(email_key, None)
+        _locked_until.pop(email_key, None)
+
+
+def _set_session_cookie(response: Response | None, token: str) -> None:
+    if response is None:
+        return
+    import secrets
+    is_prod = get_settings().environment.strip().lower() == "production"
+    response.set_cookie(
+        key="fraud_copilot_jwt",
+        value=token,
+        httponly=True,
+        secure=is_prod,
+        samesite="lax",
+        max_age=3600,
+        path="/",
+    )
+    response.set_cookie(
+        key="fraud_copilot_csrf",
+        value=secrets.token_urlsafe(24),
+        httponly=False,
+        secure=is_prod,
+        samesite="lax",
+        max_age=3600,
+        path="/",
+    )
 
 # Authoritative server-side role -> workspace routing and allowed UI tabs
 ROLE_WORKSPACE_CONFIG: dict[str, dict] = {
@@ -130,15 +205,21 @@ def issue_token(req: TokenRequest, request: Request) -> TokenResponse:
 
 
 @router.post("/login")
-def login_with_credentials(req: LoginRequest) -> dict:
+def login_with_credentials(req: LoginRequest, response: Response) -> dict:
     """Authenticate a user by email and password and return a role-scoped JWT + workspace layout."""
+    email_key = req.email.strip().lower()
+    _check_login_lockout(email_key)
     user = repository.get_user_by_email(req.email)
     if not user or not verify_password(req.password, user.password_hash):
+        _record_login_failure(email_key)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password.",
         )
-    return _build_session_response(user)
+    _clear_login_failures(email_key)
+    session_data = _build_session_response(user)
+    _set_session_cookie(response, session_data["access_token"])
+    return session_data
 
 
 def _demo_login_enabled() -> bool:
@@ -164,22 +245,26 @@ def list_demo_accounts() -> dict:
 
 
 @router.post("/demo-login")
-def demo_login(req: DemoLoginRequest) -> dict:
+def demo_login(req: DemoLoginRequest, response: Response) -> dict:
     """Sign in as a seeded demo persona when ENABLE_DEMO_LOGIN=true and not production."""
     if not _demo_login_enabled():
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Demo login is disabled.")
     user = repository.get_user_by_id(req.user_id)
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
-    return _build_session_response(user)
+    session_data = _build_session_response(user)
+    _set_session_cookie(response, session_data["access_token"])
+    return session_data
 
 
 @router.post("/logout", dependencies=[Depends(verify_api_key)])
-def logout_session(request: Request) -> dict:
-    """Revoke the caller's active Bearer JWT immediately."""
+def logout_session(request: Request, response: Response) -> dict:
+    """Revoke the caller's active Bearer JWT immediately and clear session cookie."""
     claims = getattr(request.state, "auth_claims", None)
     if isinstance(claims, dict):
         revoke_token(str(claims.get("jti", "")), int(claims.get("exp", 0)))
+    response.delete_cookie(key="fraud_copilot_jwt", path="/")
+    response.delete_cookie(key="fraud_copilot_csrf", path="/")
     return {"status": "logged_out"}
 
 

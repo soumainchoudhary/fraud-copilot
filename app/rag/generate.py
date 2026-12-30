@@ -137,25 +137,29 @@ Answer the question using ONLY the cases in <context> and <network_context>. Cit
         answer = interaction.output_text
         logger.info(
             "answer_generated",
-            query=query[:100],
+            query=mask_pii(query[:100]),
             num_cases=len(retrieved_cases),
             answer_length=len(answer) if answer else 0,
         )
         return answer or "Failed to generate an answer. Please try again."
 
     except Exception as e:
-        logger.error("generation_failed", error=str(e), query=query[:100])
+        logger.error("generation_failed", error=str(e), query=mask_pii(query[:100]))
         ollama_answer = _try_ollama_fallback(SYSTEM_PROMPT, prompt)
         if ollama_answer:
             return ollama_answer
 
-        # Fallback: return a formatted summary without LLM
+        # Fallback: return a formatted summary without LLM, respecting PII redaction
         fallback_parts = ["[LLM unavailable — returning raw retrieved cases]\n"]
         for c in retrieved_cases:
+            doc_text = str(c.get("document", ""))
+            if settings.redact_llm_pii:
+                doc_text = mask_pii(doc_text)
             fallback_parts.append(
                 f"**[Case: {c['case_id']}]** (score: {c['score']})\n"
-                f"{c['document'][:300]}...\n"
+                f"{doc_text[:300]}...\n"
             )
         if graph_context:
-            fallback_parts.append(f"\n**Network Topology Signals:**\n{graph_context}")
+            safe_graph = mask_pii(graph_context) if settings.redact_llm_pii else graph_context
+            fallback_parts.append(f"\n**Network Topology Signals:**\n{safe_graph}")
         return "\n".join(fallback_parts)

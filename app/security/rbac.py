@@ -56,12 +56,18 @@ def get_current_role(
             detail=f"Invalid security role '{claim_role}' in token.",
         )
 
-    # 2. In production mode (API_KEY set) without JWT, refuse unverified role escalation via raw header
-    if settings.api_key:
+    # 2. In production/non-dev mode (or API_KEY set) without JWT, refuse unverified role escalation
+    is_dev = settings.environment.strip().lower() == "development"
+    if settings.api_key or not is_dev:
         if x_user_role and x_user_role.strip().upper() not in valid_roles:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Invalid security role '{x_user_role}'. Allowed: {sorted(valid_roles)}",
+            )
+        if not is_dev and not settings.api_key:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Authentication required to resolve security role.",
             )
         return UserRole.ANALYST_L1.value
 

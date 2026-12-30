@@ -22,7 +22,6 @@ const state = {
   lastScorePercent: 0,
   user: null,
   userRole: null,
-  authToken: localStorage.getItem('fraud_copilot_jwt') || '',
   scoringMode: 'payment',
   tickerPaused: false,
   tickerFlaggedOnly: false,
@@ -132,22 +131,33 @@ async function demoLogin(userId) {
   }
 }
 
+function getCookieValue(name) {
+  const prefix = `${name}=`;
+  const parts = document.cookie ? document.cookie.split(';') : [];
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length));
+    }
+  }
+  return '';
+}
+
 function completeSignIn(authPayload) {
-  state.authToken = authPayload.access_token;
   state.user = authPayload.user;
   state.userRole = authPayload.user.role;
-  localStorage.setItem('fraud_copilot_jwt', state.authToken);
+  localStorage.removeItem('fraud_copilot_jwt');
   enterAuthorizedWorkspace(authPayload.user);
 }
 
 function signOut() {
-  if (state.authToken) {
-    fetch('/auth/logout', {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${state.authToken}` },
-    }).catch(() => {});
-  }
-  state.authToken = '';
+  const csrf = getCookieValue('fraud_copilot_csrf');
+  const headers = csrf ? { 'X-CSRF-Token': csrf } : {};
+  fetch('/auth/logout', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers,
+  }).catch(() => {});
   state.user = null;
   state.userRole = null;
   localStorage.removeItem('fraud_copilot_jwt');
@@ -246,11 +256,15 @@ function enterAuthorizedWorkspace(user) {
 }
 
 async function secureFetch(url, options = {}) {
+  const method = (options.method || 'GET').toUpperCase();
   const headers = options.headers ? { ...options.headers } : {};
-  if (state.authToken) {
-    headers['Authorization'] = `Bearer ${state.authToken}`;
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+    const csrf = getCookieValue('fraud_copilot_csrf');
+    if (csrf) {
+      headers['X-CSRF-Token'] = csrf;
+    }
   }
-  const response = await fetch(url, { ...options, headers });
+  const response = await fetch(url, { ...options, headers, credentials: 'same-origin' });
   if (response.status === 401) {
     showToast('Session expired or unauthorized. Please sign in again.', 'danger', 'Auth Error');
   } else if (response.status === 403) {
@@ -265,27 +279,22 @@ async function secureFetch(url, options = {}) {
 
 document.addEventListener('DOMContentLoaded', async () => {
   localStorage.removeItem('fraud_copilot_api_key');
+  localStorage.removeItem('fraud_copilot_jwt');
   startSystemClock();
   buildGaugeTicks();
   buildPcaGrid();
   initGraphCanvasInteractions();
 
-  if (state.authToken) {
-    try {
-      const res = await fetch('/auth/me', {
-        headers: { Authorization: `Bearer ${state.authToken}` },
-      });
-      if (res.ok) {
-        const user = await res.json();
-        state.user = user;
-        state.userRole = user.role;
-        enterAuthorizedWorkspace(user);
-        return;
-      }
-    } catch (_) {}
-    localStorage.removeItem('fraud_copilot_jwt');
-    state.authToken = '';
-  }
+  try {
+    const res = await fetch('/auth/me', { credentials: 'same-origin' });
+    if (res.ok) {
+      const user = await res.json();
+      state.user = user;
+      state.userRole = user.role;
+      enterAuthorizedWorkspace(user);
+      return;
+    }
+  } catch (_) {}
 
   loadDemoAccounts();
 });
@@ -1495,9 +1504,9 @@ function toggleTickerFlaggedOnly() {
 }
 
 function initWebSocketLiveStream() {
-  if (!state.authToken || state.userRole === 'USER') return;
+  if (!state.user || state.userRole === 'USER') return;
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const wsUrl = `${protocol}//${window.location.host}/ws/live-transactions?token=${encodeURIComponent(state.authToken)}`;
+  const wsUrl = `${protocol}//${window.location.host}/ws/live-transactions`;
 
   try {
     liveWs = new WebSocket(wsUrl);
@@ -1526,7 +1535,7 @@ function initWebSocketLiveStream() {
       if (dot) dot.className = 'stream-dot reconnecting';
       if (badge) badge.title = 'Reconnecting to live transaction feed...';
       clearTimeout(wsReconnectTimer);
-      if (state.authToken && state.userRole !== 'USER') {
+      if (state.user && state.userRole !== 'USER') {
         wsReconnectTimer = setTimeout(initWebSocketLiveStream, 4000);
       }
     };

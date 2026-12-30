@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import structlog
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, Request, WebSocket, WebSocketDisconnect, status
 from pydantic import BaseModel, Field
 
 from app.config import get_settings
@@ -141,8 +141,12 @@ stream_manager = StreamManager()
 async def websocket_live_transactions(websocket: WebSocket):
     """Real-time WebSocket endpoint streaming scored transactions and fraud alerts."""
     settings = get_settings()
-    token = websocket.query_params.get("token", "").strip()
+    token = (
+        websocket.cookies.get("fraud_copilot_jwt", "").strip()
+        or websocket.query_params.get("token", "").strip()
+    )
     api_key_hdr = websocket.headers.get("x-api-key", "").strip()
+    is_dev = settings.environment.strip().lower() == "development"
 
     ws_tenant = "default"
     ws_role = UserRole.ADMIN.value
@@ -150,8 +154,17 @@ async def websocket_live_transactions(websocket: WebSocket):
     if token:
         try:
             claims = decode_access_token(token)
+            sub = str(claims.get("sub", ""))
             ws_role = str(claims.get("role", "")).upper()
             ws_tenant = str(claims.get("tenant_id", "default"))
+            if sub.startswith("user-"):
+                from app.db.repository import repository
+                db_user = repository.get_user_by_id(sub)
+                if not db_user or not db_user.is_active:
+                    await websocket.close(code=1008)
+                    return
+                ws_role = str(db_user.role).upper()
+                ws_tenant = str(db_user.tenant_id)
             if ws_role == UserRole.USER.value:
                 await websocket.close(code=1008)
                 return
@@ -163,6 +176,9 @@ async def websocket_live_transactions(websocket: WebSocket):
             await websocket.close(code=1008)
             return
         ws_role = UserRole.ANALYST_L1.value
+    elif not is_dev:
+        await websocket.close(code=1008)
+        return
 
     await stream_manager.connect(websocket, tenant_id=ws_tenant, role=ws_role)
     # Send initial welcome / handshake event
@@ -195,13 +211,11 @@ class SimulateStreamRequest(BaseModel):
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(verify_api_key), Depends(require_role(UserRole.INVESTIGATOR_L2, UserRole.ADMIN))],
 )
-async def ingest_payment_transaction(payload: PaymentScoreRequest, request: Any = None):
+async def ingest_payment_transaction(payload: PaymentScoreRequest, request: Request):
     """Enqueue a real-world payment transaction for asynchronous background scoring & WebSocket broadcast."""
-    from fastapi import Request
-    if isinstance(request, Request):
-        effective_tenant = resolve_tenant_id(request, payload.tenant_id)
-        if effective_tenant != payload.tenant_id:
-            payload = payload.model_copy(update={"tenant_id": effective_tenant})
+    effective_tenant = resolve_tenant_id(request, payload.tenant_id)
+    if effective_tenant != payload.tenant_id:
+        payload = payload.model_copy(update={"tenant_id": effective_tenant})
     queue = get_ingestion_queue()
     if queue.full():
         return {"status": "queue_full", "accepted": False, "queue_depth": queue.qsize()}

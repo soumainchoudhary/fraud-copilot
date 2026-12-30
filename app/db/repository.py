@@ -533,9 +533,14 @@ class CaseRepository:
             )
 
     def seed_users_if_empty(self) -> int:
-        """Seed default role-based user accounts with salted PBKDF2 password hashes."""
+        """Seed default role-based demo accounts only in non-production with demo login enabled."""
         init_db()
+        from app.config import get_settings
         from app.security.auth import hash_password
+
+        settings = get_settings()
+        if settings.environment.strip().lower() == "production" or not settings.enable_demo_login:
+            return 0
 
         with self.get_session() as session:
             count = session.query(func.count(UserAccountEntity.id)).scalar() or 0

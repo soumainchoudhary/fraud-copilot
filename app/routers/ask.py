@@ -88,7 +88,7 @@ def ask(
     logger.info(
         "ask_request",
         request_id=request_id,
-        query=ask_req.query[:200],
+        query=mask_pii(ask_req.query[:200]),
         top_k=ask_req.top_k,
         role=current_role,
     )
